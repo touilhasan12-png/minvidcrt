@@ -43,6 +43,14 @@ def enable_gpu(preferred="CUDA", force=True):
     return chosen
 
 
+def _safe(obj, attr, value):
+    try:
+        setattr(obj, attr, value)
+        return True
+    except (AttributeError, TypeError, ValueError):
+        return False
+
+
 def configure_render(cfg, fmt, output_path):
     """Apply engine, device, sampling, resolution and output settings."""
     scene = bpy.context.scene
@@ -57,31 +65,24 @@ def configure_render(cfg, fmt, output_path):
             preferred=render_cfg.get("device", "CUDA"),
             force=bool(render_cfg.get("force_gpu", True)),
         )
-        scene.cycles.device = "GPU" if backend else "CPU"
-        scene.cycles.samples = int(render_cfg.get("samples", 96))
-        scene.cycles.use_denoising = bool(render_cfg.get("denoise", True))
-        scene.cycles.use_adaptive_sampling = True
-        scene.cycles.adaptive_threshold = 0.02
-        scene.cycles.max_bounces = 6
-        scene.cycles.diffuse_bounces = 3
-        scene.cycles.glossy_bounces = 3
-        scene.cycles.transmission_bounces = 4
-        scene.cycles.transparent_max_bounces = 6
-        scene.cycles.caustics_reflective = False
-        scene.cycles.caustics_refractive = False
-        try:
-            scene.cycles.use_auto_tile = True
-            scene.cycles.tile_size = int(render_cfg.get("tile_size", 256))
-        except AttributeError:
-            pass
+        c = scene.cycles
+        c.device = "GPU" if backend else "CPU"
+        c.samples = int(render_cfg.get("samples", 96))
+        c.use_denoising = bool(render_cfg.get("denoise", True))
+        # OpenImageDenoise runs on CPU everywhere; OptiX denoiser needs OPTIX backend.
+        _safe(c, "denoiser", "OPTIX" if backend == "OPTIX" else "OPENIMAGEDENOISE")
+        _safe(c, "use_adaptive_sampling", True)
+        _safe(c, "adaptive_threshold", 0.02)
+        for attr, val in (("max_bounces", 6), ("diffuse_bounces", 3), ("glossy_bounces", 3),
+                          ("transmission_bounces", 4), ("transparent_max_bounces", 6),
+                          ("caustics_reflective", False), ("caustics_refractive", False)):
+            _safe(c, attr, val)
+        _safe(c, "use_auto_tile", True)
+        _safe(c, "tile_size", int(render_cfg.get("tile_size", 256)))
     else:
-        try:
-            scene.eevee.taa_render_samples = int(render_cfg.get("samples", 64))
-            scene.eevee.use_gtao = True
-            scene.eevee.use_bloom = True
-            scene.eevee.use_soft_shadows = True
-        except AttributeError:
-            pass
+        e = scene.eevee
+        _safe(e, "taa_render_samples", int(render_cfg.get("samples", 64)))
+        _safe(e, "use_gtao", True)
 
     scene.render.resolution_x = int(fmt["width"])
     scene.render.resolution_y = int(fmt["height"])
@@ -92,21 +93,20 @@ def configure_render(cfg, fmt, output_path):
 
     scene.render.image_settings.file_format = render_cfg.get("output_format", "FFMPEG")
     if scene.render.image_settings.file_format == "FFMPEG":
-        scene.render.ffmpeg.format = render_cfg.get("container", "MPEG4")
-        scene.render.ffmpeg.codec = render_cfg.get("codec", "H264")
-        scene.render.ffmpeg.constant_rate_factor = "HIGH"
-        scene.render.ffmpeg.ffmpeg_preset = "GOOD"
-        scene.render.ffmpeg.gopsize = int(fmt["fps"])
-        scene.render.ffmpeg.audio_codec = "NONE"
+        ff = scene.render.ffmpeg
+        ff.format = render_cfg.get("container", "MPEG4")
+        ff.codec = render_cfg.get("codec", "H264")
+        _safe(ff, "constant_rate_factor", "HIGH")
+        _safe(ff, "ffmpeg_preset", "GOOD")
+        _safe(ff, "gopsize", int(fmt["fps"]))
+        _safe(ff, "audio_codec", "NONE")
 
+    scene.render.use_file_extension = True
     scene.render.filepath = output_path
-    scene.view_settings.view_transform = "Filmic" if _has_filmic() else "Standard"
-    scene.view_settings.look = "None"
+
+    # Blender 4.x ships AgX as the modern filmic look; fall back gracefully.
+    for transform in ("AgX", "Filmic", "Standard"):
+        if _safe(scene.view_settings, "view_transform", transform):
+            break
+    _safe(scene.view_settings, "look", "None")
     return backend
-
-
-def _has_filmic():
-    try:
-        return "Filmic" in [t.name for t in bpy.types.ColorManagedViewSettings.bl_rna.properties["view_transform"].enum_items]
-    except Exception:
-        return True

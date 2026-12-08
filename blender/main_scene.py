@@ -1,11 +1,11 @@
 """Blender entry point.
 
 Usage:
-    blender -b -P blender/main_scene.py -- \
+    blender -b --python-exit-code 1 -P blender/main_scene.py -- \
         --story outputs/normalized_story.json \
         --timeline outputs/timeline.json \
         --render-config outputs/render_config.json \
-        --output outputs/renders/video.mp4
+        --output outputs/renders/silent.mp4
 
 All inputs are plain JSON so Blender never needs PyYAML or jsonschema.
 """
@@ -14,6 +14,8 @@ import argparse
 import json
 import os
 import sys
+import traceback
+import zlib
 
 import bpy
 
@@ -57,6 +59,11 @@ def clear_scene():
                 block.remove(item)
 
 
+def stable_seed(text):
+    """Deterministic seed (Python's hash() changes every run)."""
+    return zlib.crc32(str(text).encode("utf-8")) % 9999
+
+
 def main():
     args = parse_args()
     story = load_json(args.story)
@@ -81,7 +88,7 @@ def main():
     if args.preview:
         scene.frame_end = min(scene.frame_end, 30)
 
-    backend = render_settings.configure_render(cfg, fmt, args.output)
+    backend = render_settings.configure_render(cfg, fmt, os.path.abspath(args.output))
     print(f"[voxelstory] render backend: {backend or 'CPU'}")
 
     world_cfg = story["world"]
@@ -94,7 +101,7 @@ def main():
     builder = build_world.WorldBuilder(
         palette=palette,
         max_blocks=int(cfg.get("quality", {}).get("max_blocks", 18000)),
-        seed=abs(hash(story["meta"]["title"])) % 9999,
+        seed=stable_seed(story["meta"]["title"]),
     )
     builder.build(world_cfg.get("template", "forest_village"))
     print(f"[voxelstory] world blocks: {builder.count}")
@@ -116,7 +123,6 @@ def main():
             characters, scene_plan, timeline["fps"], lipsync_map
         )
         focus_id = scene_plan["camera"].get("focus")
-        target = None
         if focus_id in characters:
             target = characters[focus_id]["root"]
         elif focus_id in props:
@@ -140,10 +146,14 @@ def main():
             scene.camera = cam
         print(f"[voxelstory] scene {scene_plan['id']} action={action} shot={preset.get('lens')}mm")
 
-    compositor.setup_compositor(
-        color_grade=cfg.get("style", {}).get("color_grade", "warm_contrast"),
-        enable_glare=True,
-    )
+    try:
+        compositor.setup_compositor(
+            color_grade=cfg.get("style", {}).get("color_grade", "warm_contrast"),
+            enable_glare=True,
+        )
+    except Exception as exc:  # noqa: BLE001 - compositor is cosmetic, never block the render
+        print(f"[voxelstory] WARNING compositor disabled: {exc}")
+        scene.use_nodes = False
 
     if args.save_blend:
         bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(args.save_blend))
@@ -154,4 +164,10 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception:
+        traceback.print_exc()
+        sys.stdout.flush()
+        sys.stderr.flush()
+        sys.exit(1)
