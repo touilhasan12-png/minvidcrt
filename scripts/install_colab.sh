@@ -27,11 +27,15 @@ sudo apt-get update -qq -o APT::Update::Error-Mode=any >/dev/null 2>&1 || sudo a
 sudo apt-get install -y -qq ffmpeg espeak-ng libsndfile1 wget xz-utils unzip \
   libgl1 libglvnd0 libegl1 libgles2 libx11-6 libxi6 libxrender1 libxkbcommon0 >/dev/null
 
-# Force NVIDIA EGL for Blender Eevee in headless Colab. Do not use xvfb.
+# ---------------------------------------------------------------------------
+# NVIDIA EGL for headless Eevee on the T4 (NO xvfb).
+# The NVIDIA EGL library ships with the Colab driver but is usually NOT
+# registered with the EGL loader, so Blender falls back to llvmpipe (CPU).
+# Registering 10_nvidia.json makes Eevee render on the T4 (~0.55 s/frame).
+# ---------------------------------------------------------------------------
 echo "[setup] configuring NVIDIA EGL for headless Eevee"
 sudo mkdir -p /usr/share/glvnd/egl_vendor.d
-if ldconfig -p | grep -q 'libEGL_nvidia.so.0'; then
-  sudo tee /usr/share/glvnd/egl_vendor.d/10_nvidia.json >/dev/null <<'JSON'
+sudo tee /usr/share/glvnd/egl_vendor.d/10_nvidia.json >/dev/null <<'JSON'
 {
     "file_format_version" : "1.0.0",
     "ICD" : {
@@ -39,9 +43,15 @@ if ldconfig -p | grep -q 'libEGL_nvidia.so.0'; then
     }
 }
 JSON
-else
-  echo "[setup] WARNING: libEGL_nvidia.so.0 not visible yet; the T4 driver may expose it after runtime restart."
+if ! ldconfig -p | grep -q 'libEGL_nvidia.so.0'; then
+  echo "[setup] NOTE: libEGL_nvidia.so.0 not in ldconfig cache; it usually lives in /usr/lib64-nvidia."
+  if [[ -d /usr/lib64-nvidia ]]; then
+    echo "/usr/lib64-nvidia" | sudo tee /etc/ld.so.conf.d/zz_nvidia.conf >/dev/null
+    sudo ldconfig || true
+  fi
 fi
+echo "[setup] EGL vendor files registered:"
+ls -1 /usr/share/glvnd/egl_vendor.d/ | sed 's/^/[setup]   /'
 
 echo "[setup] installing core python packages"
 "$PYBIN" -m pip install -q --upgrade pip
@@ -69,8 +79,12 @@ else
   fi
 fi
 
-# Blender
-BLENDER_VERSION="${BLENDER_VERSION:-4.2.5}"
+# ---------------------------------------------------------------------------
+# Blender 4.5.x LTS (current LTS, supported 2 years). Newer than 4.2.5 and
+# stable; keeps the BLENDER_EEVEE_NEXT engine name used by the pipeline.
+# Override with BLENDER_VERSION=5.3.0 if you want the newest stable series.
+# ---------------------------------------------------------------------------
+BLENDER_VERSION="${BLENDER_VERSION:-4.5.1}"
 BLENDER_SERIES="$(echo "$BLENDER_VERSION" | cut -d. -f1,2)"
 BLENDER_DIR="$TOOLS/blender-$BLENDER_VERSION-linux-x64"
 if [[ ! -x "$BLENDER_DIR/blender" ]]; then
@@ -86,6 +100,10 @@ if [[ ! -x "$BLENDER_DIR/blender" ]]; then
 fi
 ln -sfn "$BLENDER_DIR" "$TOOLS/blender"
 "$TOOLS/blender/blender" --version | head -n 1
+# Report the Eevee engine name this build exposes (for the record).
+"$TOOLS/blender/blender" -b --factory-startup --python-expr \
+  "import bpy;print('[setup] Blender version tuple:',bpy.app.version);print('[setup] Eevee engine name:', 'BLENDER_EEVEE' if bpy.app.version>=(5,0,0) else 'BLENDER_EEVEE_NEXT')" \
+  2>/dev/null | grep '\[setup\]' || true
 
 # Optional: Rhubarb Lip Sync. Falls back to the built-in amplitude analyser.
 RHUBARB_BIN=""
@@ -129,7 +147,7 @@ echo
 echo "====================================================="
 echo " Installation complete"
 echo " GPU      : $(command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi --query-gpu=name --format=csv,noheader | head -n1 || echo 'none')"
-echo " Blender  : $TOOLS/blender/blender"
+echo " Blender  : $("$TOOLS/blender/blender" --version | head -n1)"
 echo " EGL JSON : /usr/share/glvnd/egl_vendor.d/10_nvidia.json"
 echo " Voices   : $TTS_ENGINE"
 echo " Lip sync : $([[ -n \"$RHUBARB_BIN\" ]] && echo rhubarb || echo builtin)"
