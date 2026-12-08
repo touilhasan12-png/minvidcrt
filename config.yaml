@@ -1,31 +1,31 @@
 video:
-  orientation: vertical
-  width: 1080
-  height: 1920
+  # VIDEO SIZE: change here (or in Colab cell 2, which overrides this)
+  orientation: vertical   # vertical | horizontal | square
+  width: 1080             # horizontal: 1920
+  height: 1920            # horizontal: 1080
   fps: 24
   duration_limit_seconds: 60
 
 render:
-  # Colab is headless: Cycles talks to the T4 through OptiX/CUDA directly.
-  # Eevee needs a working EGL/OpenGL display context and can silently fall back to CPU.
-  engine: CYCLES
+  # T4 is mandatory. Eevee runs on the T4 through NVIDIA EGL (no xvfb).
+  engine: BLENDER_EEVEE_NEXT
   device: OPTIX
   force_gpu: true
-  samples: 40
+  samples: 64
   denoise: true
   resolution_percentage: 100
   tile_size: 2048
   persistent_data: true
-  max_bounces: 3
+  max_bounces: 4
   diffuse_bounces: 2
   glossy_bounces: 2
-  adaptive_threshold: 0.025
+  adaptive_threshold: 0.05
   output_format: FFMPEG
   codec: H264
   container: MPEG4
 
 quality:
-  profile: cycles_optix
+  profile: eevee_cinematic
   max_texture_size: 1024
   max_particles: 2500
   max_blocks: 18000
@@ -35,40 +35,7 @@ quality:
   cull_hidden_faces: true
 
 profiles:
-  cycles_optix:
-    engine: CYCLES
-    device: OPTIX
-    samples: 40
-    resolution_percentage: 100
-    denoise: true
-    adaptive_threshold: 0.025
-    max_bounces: 3
-    diffuse_bounces: 2
-    glossy_bounces: 2
-    max_blocks: 18000
-    max_shadow_lights: 3
-    motion_blur: false
-  cycles_quality:
-    engine: CYCLES
-    device: OPTIX
-    samples: 96
-    resolution_percentage: 100
-    denoise: true
-    adaptive_threshold: 0.015
-    max_bounces: 6
-    diffuse_bounces: 3
-    glossy_bounces: 3
-    max_blocks: 26000
-    max_shadow_lights: 4
-    motion_blur: true
-  eevee_fast:
-    engine: BLENDER_EEVEE_NEXT
-    samples: 32
-    resolution_percentage: 100
-    denoise: false
-    max_blocks: 12000
-    max_shadow_lights: 2
-    motion_blur: false
+  # ~0.55 s/frame on T4 (Blender 4.2, NVIDIA EGL)
   eevee_cinematic:
     engine: BLENDER_EEVEE_NEXT
     samples: 64
@@ -77,6 +44,41 @@ profiles:
     max_blocks: 18000
     max_shadow_lights: 3
     motion_blur: false
+  eevee_fast:
+    engine: BLENDER_EEVEE_NEXT
+    samples: 32
+    resolution_percentage: 100
+    denoise: false
+    max_blocks: 12000
+    max_shadow_lights: 2
+    motion_blur: false
+  # ~0.63 s/frame on T4: OptiX + OIDN on GPU (denoising_use_gpu=True)
+  cycles_optix:
+    engine: CYCLES
+    device: OPTIX
+    samples: 64
+    resolution_percentage: 100
+    denoise: true
+    adaptive_threshold: 0.05
+    max_bounces: 4
+    diffuse_bounces: 2
+    glossy_bounces: 2
+    max_blocks: 18000
+    max_shadow_lights: 3
+    motion_blur: false
+  cycles_quality:
+    engine: CYCLES
+    device: OPTIX
+    samples: 128
+    resolution_percentage: 100
+    denoise: true
+    adaptive_threshold: 0.02
+    max_bounces: 6
+    diffuse_bounces: 3
+    glossy_bounces: 3
+    max_blocks: 26000
+    max_shadow_lights: 4
+    motion_blur: true
 
 style:
   visual_style: cinematic voxel adventure
