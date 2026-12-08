@@ -12,6 +12,12 @@ https://colab.research.google.com/github/touilhasan12-png/minvidcrt/blob/main/co
 2. Run cells in order
 3. Run with `PREVIEW = True` first (3 seconds), then `PREVIEW = False` for the full video
 
+## Important: Colab render engine
+
+Colab is headless. **Cycles + OptiX** is the default because it talks to the NVIDIA T4 through CUDA/OptiX directly.
+
+Eevee Next is kept for local machines with a real GPU display/OpenGL context. On Colab it can show an `EGL_BAD_MATCH` warning and silently fall back to CPU software rendering, which is extremely slow. The pipeline now blocks headless Eevee unless `--allow-headless-eevee` is explicitly passed.
+
 ## Pipeline
 
 ```text
@@ -19,7 +25,7 @@ any model -> English story JSON
           -> validator + normalizer (repairs weak-model output)
           -> planner (frame-accurate timeline)
           -> TTS + lip sync + SRT
-          -> Blender Eevee Next on GPU (auto fallback: Cycles + OptiX)
+          -> Blender Cycles + OptiX on T4
           -> FFmpeg mix and subtitles
           -> outputs/final/final_video.mp4
 ```
@@ -44,32 +50,32 @@ Set `PROFILE` in Colab cell 2, `--profile` on the CLI, or `quality.profile` in `
 
 | Profile | Engine | Samples | Use |
 |---|---|---:|---|
-| eevee_fast | Eevee Next | 32 | drafts |
-| eevee_cinematic (default) | Eevee Next | 64 | final videos |
-| cycles_optix | Cycles + OptiX denoiser | 40 | caves, glass, realistic bounce light |
+| cycles_optix (default) | Cycles + OptiX denoiser | 40 | Colab T4 final videos |
 | cycles_quality | Cycles + OptiX | 96 | slow reference |
+| eevee_fast | Eevee Next | 32 | local machine with display only |
+| eevee_cinematic | Eevee Next | 64 | local machine with display only |
 
-Speed optimizations applied in every profile:
+Speed optimizations applied:
 
 - the whole voxel world is one mesh with hidden faces removed (instead of thousands of cube objects)
 - persistent data: scene is built once, not every frame
 - OptiX backend and GPU denoiser on T4 for Cycles
 - tile size 2048, light tree off, 2-3 bounces, motion blur off
-- automatic fallback from Eevee to Cycles/OptiX if Eevee cannot start
+- headless Eevee is blocked by default because it can run on CPU in Colab
 
 Details: `docs/PERFORMANCE.md`.
 
 ## Commands
 
 ```bash
-# 3-second preview
-python scripts/run_pipeline.py --script input_story.json --preview --profile eevee_fast
+# 3-second preview on Colab T4
+python scripts/run_pipeline.py --script input_story.json --preview --profile cycles_optix
 
 # full video, landscape
-python scripts/run_pipeline.py --script input_story.json --profile eevee_cinematic --orientation horizontal --width 1920 --height 1080
+python scripts/run_pipeline.py --script input_story.json --profile cycles_optix --orientation horizontal --width 1920 --height 1080
 
-# Cycles path tracing
-python scripts/run_pipeline.py --script input_story.json --profile cycles_optix
+# slower reference quality
+python scripts/run_pipeline.py --script input_story.json --profile cycles_quality
 ```
 
 ## Giving the script to a model
