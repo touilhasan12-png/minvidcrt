@@ -6,24 +6,26 @@ video:
   duration_limit_seconds: 60
 
 render:
-  engine: BLENDER_EEVEE_NEXT
+  # Colab is headless: Cycles talks to the T4 through OptiX/CUDA directly.
+  # Eevee needs a working EGL/OpenGL display context and can silently fall back to CPU.
+  engine: CYCLES
   device: OPTIX
   force_gpu: true
-  samples: 64
-  denoise: false
+  samples: 40
+  denoise: true
   resolution_percentage: 100
   tile_size: 2048
   persistent_data: true
   max_bounces: 3
   diffuse_bounces: 2
   glossy_bounces: 2
-  adaptive_threshold: 0.02
+  adaptive_threshold: 0.025
   output_format: FFMPEG
   codec: H264
   container: MPEG4
 
 quality:
-  profile: eevee_cinematic
+  profile: cycles_optix
   max_texture_size: 1024
   max_particles: 2500
   max_blocks: 18000
@@ -33,6 +35,32 @@ quality:
   cull_hidden_faces: true
 
 profiles:
+  cycles_optix:
+    engine: CYCLES
+    device: OPTIX
+    samples: 40
+    resolution_percentage: 100
+    denoise: true
+    adaptive_threshold: 0.025
+    max_bounces: 3
+    diffuse_bounces: 2
+    glossy_bounces: 2
+    max_blocks: 18000
+    max_shadow_lights: 3
+    motion_blur: false
+  cycles_quality:
+    engine: CYCLES
+    device: OPTIX
+    samples: 96
+    resolution_percentage: 100
+    denoise: true
+    adaptive_threshold: 0.015
+    max_bounces: 6
+    diffuse_bounces: 3
+    glossy_bounces: 3
+    max_blocks: 26000
+    max_shadow_lights: 4
+    motion_blur: true
   eevee_fast:
     engine: BLENDER_EEVEE_NEXT
     samples: 32
@@ -49,30 +77,6 @@ profiles:
     max_blocks: 18000
     max_shadow_lights: 3
     motion_blur: false
-  cycles_optix:
-    engine: CYCLES
-    device: OPTIX
-    samples: 40
-    resolution_percentage: 100
-    denoise: true
-    max_bounces: 3
-    diffuse_bounces: 2
-    glossy_bounces: 2
-    max_blocks: 18000
-    max_shadow_lights: 3
-    motion_blur: false
-  cycles_quality:
-    engine: CYCLES
-    device: OPTIX
-    samples: 96
-    resolution_percentage: 100
-    denoise: true
-    max_bounces: 6
-    diffuse_bounces: 3
-    glossy_bounces: 3
-    max_blocks: 26000
-    max_shadow_lights: 4
-    motion_blur: true
 
 style:
   visual_style: cinematic voxel adventure

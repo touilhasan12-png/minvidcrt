@@ -9,8 +9,8 @@ ROOT = Path(__file__).resolve().parents[1]
 ORIENTATION_PRESETS = {"vertical": (1080, 1920), "horizontal": (1920, 1080), "square": (1080, 1080)}
 DEFAULT_CONFIG: Dict[str, Any] = {
     "video": {"orientation":"vertical","width":1080,"height":1920,"fps":24,"duration_limit_seconds":60},
-    "render": {"engine":"BLENDER_EEVEE_NEXT","device":"OPTIX","force_gpu":True,"samples":64,"denoise":False,"resolution_percentage":100,"tile_size":2048,"persistent_data":True,"max_bounces":3,"diffuse_bounces":2,"glossy_bounces":2,"adaptive_threshold":0.02,"output_format":"FFMPEG","codec":"H264","container":"MPEG4"},
-    "quality": {"profile":"eevee_cinematic","max_texture_size":1024,"max_particles":2500,"max_blocks":18000,"max_shadow_lights":3,"motion_blur":False,"merge_voxels":True,"cull_hidden_faces":True},
+    "render": {"engine":"CYCLES","device":"OPTIX","force_gpu":True,"samples":40,"denoise":True,"resolution_percentage":100,"tile_size":2048,"persistent_data":True,"max_bounces":3,"diffuse_bounces":2,"glossy_bounces":2,"adaptive_threshold":0.025,"output_format":"FFMPEG","codec":"H264","container":"MPEG4"},
+    "quality": {"profile":"cycles_optix","max_texture_size":1024,"max_particles":2500,"max_blocks":18000,"max_shadow_lights":3,"motion_blur":False,"merge_voxels":True,"cull_hidden_faces":True},
     "profiles": {},
     "style": {"visual_style":"cinematic voxel adventure","color_grade":"warm_contrast","safe_branding":True},
     "paths": {"normalized_story":"outputs/normalized_story.json","audio_dir":"outputs/audio","lipsync_dir":"outputs/lipsync","subtitles_dir":"outputs/subtitles","renders_dir":"outputs/renders","final_dir":"outputs/final"},
