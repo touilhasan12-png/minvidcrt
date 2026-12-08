@@ -6,44 +6,70 @@ video:
   duration_limit_seconds: 60
 
 render:
-  engine: CYCLES
-  device: CUDA
+  engine: BLENDER_EEVEE_NEXT
+  device: OPTIX
   force_gpu: true
-  samples: 96
-  denoise: true
+  samples: 64
+  denoise: false
   resolution_percentage: 100
-  tile_size: 256
+  tile_size: 2048
+  persistent_data: true
+  max_bounces: 3
+  diffuse_bounces: 2
+  glossy_bounces: 2
+  adaptive_threshold: 0.02
   output_format: FFMPEG
   codec: H264
   container: MPEG4
 
 quality:
-  profile: colab_t4_balanced
+  profile: eevee_cinematic
   max_texture_size: 1024
   max_particles: 2500
   max_blocks: 18000
   max_shadow_lights: 3
-  motion_blur: true
+  motion_blur: false
+  merge_voxels: true
+  cull_hidden_faces: true
 
 profiles:
-  colab_t4_fast:
-    samples: 48
-    resolution_percentage: 80
-    denoise: true
-    max_blocks: 9000
+  eevee_fast:
+    engine: BLENDER_EEVEE_NEXT
+    samples: 32
+    resolution_percentage: 100
+    denoise: false
+    max_blocks: 12000
     max_shadow_lights: 2
     motion_blur: false
-  colab_t4_balanced:
+  eevee_cinematic:
+    engine: BLENDER_EEVEE_NEXT
+    samples: 64
+    resolution_percentage: 100
+    denoise: false
+    max_blocks: 18000
+    max_shadow_lights: 3
+    motion_blur: false
+  cycles_optix:
+    engine: CYCLES
+    device: OPTIX
+    samples: 40
+    resolution_percentage: 100
+    denoise: true
+    max_bounces: 3
+    diffuse_bounces: 2
+    glossy_bounces: 2
+    max_blocks: 18000
+    max_shadow_lights: 3
+    motion_blur: false
+  cycles_quality:
+    engine: CYCLES
+    device: OPTIX
     samples: 96
     resolution_percentage: 100
     denoise: true
-    max_blocks: 18000
-    max_shadow_lights: 3
-    motion_blur: true
-  colab_t4_quality:
-    samples: 160
-    resolution_percentage: 100
-    denoise: true
+    max_bounces: 6
+    diffuse_bounces: 3
+    glossy_bounces: 3
     max_blocks: 26000
     max_shadow_lights: 4
     motion_blur: true
