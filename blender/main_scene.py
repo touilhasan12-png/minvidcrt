@@ -1,31 +1,89 @@
-"""Blender entry point for deterministic VoxelStory rendering."""
-import argparse,json,os,sys,traceback,zlib
-import bpy
-SCRIPT_DIR=os.path.dirname(os.path.abspath(__file__)); sys.path.append(SCRIPT_DIR) if SCRIPT_DIR not in sys.path else None
-import build_characters,build_world,cameras,lights,render_settings,compositor,animate_scene
+"""Blender entrypoint: build scene from Luanti motion or fallback world, then render."""
+from __future__ import annotations
+import sys, json, argparse, math, time, pathlib
 
-def parse_args():
- argv=sys.argv; argv=argv[argv.index('--')+1:] if '--' in argv else []; p=argparse.ArgumentParser();
- p.add_argument('--story',required=True); p.add_argument('--timeline',required=True); p.add_argument('--render-config',required=True); p.add_argument('--lipsync'); p.add_argument('--output',required=True); p.add_argument('--save-blend'); p.add_argument('--preview-seconds',type=float,default=0.0); return p.parse_args(argv)
-def load_json(path):
- with open(path,'r',encoding='utf-8') as f:return json.load(f)
-def clear_scene(): bpy.ops.wm.read_factory_settings(use_empty=True)
-def stable_seed(text):return zlib.crc32(str(text).encode())%9999
-def main():
- a=parse_args(); story=load_json(a.story); timeline=load_json(a.timeline); cfg=load_json(a.render_config); lip=load_json(a.lipsync) if a.lipsync and os.path.exists(a.lipsync) else {}; root=os.path.dirname(SCRIPT_DIR); pp=os.path.join(root,'assets/materials/voxel_palette.json'); palette=load_json(pp) if os.path.exists(pp) else {}; fmt={k:timeline[k] for k in ('width','height','fps','orientation')}
- clear_scene(); scene=bpy.context.scene; scene.frame_start=1; scene.frame_end=max(2,int(timeline['total_frames']))
- if a.preview_seconds>0: scene.frame_end=min(scene.frame_end,max(2,int(a.preview_seconds*fmt['fps'])))
- backend=render_settings.configure_render(cfg,fmt,os.path.abspath(a.output)); print(f'[voxelstory] render backend: {backend}')
- wc=story['world']; lights.setup_world(wc.get('time_of_day','sunset'),wc.get('weather','clear'),int(cfg.get('quality',{}).get('max_shadow_lights',3)))
- builder=build_world.WorldBuilder(palette,int(cfg.get('quality',{}).get('max_blocks',18000)),stable_seed(story['meta']['title'])); builder.build(wc.get('template','forest_village')); print(f'[voxelstory] world blocks: {builder.count}')
- props={spec['id']:build_world.add_prop(spec,palette,builder) for spec in wc.get('objects',[])}; characters={}; positions=build_characters.stage_positions(len(story['characters']))
- for spec,(px,py) in zip(story['characters'],positions): characters[spec['id']]=build_characters.build_character(spec,palette,(px,py,builder.ground_at(round(px),round(py))))
- for plan in timeline['scenes']:
-  action=animate_scene.apply_scene_actions(characters,plan,timeline['fps'],lip); focus=plan['camera'].get('focus'); target=characters[focus]['root'] if focus in characters else props.get(focus) or next(iter(characters.values()))['root']; preset=cameras.resolve_preset(plan['camera'].get('shot','wide_establishing'),plan['camera'].get('movement','slow_dolly_forward'),timeline['orientation']); cam=cameras.create_scene_camera(f"cam_{plan['id']}",target,preset,max(1,int(plan['start_frame'])+1),max(2,int(plan['end_frame']))); cameras.bind_camera_marker(scene,cam,int(plan['start_frame'])+1,plan['id']); scene.camera=scene.camera or cam; print(f"[voxelstory] scene {plan['id']} action={action} shot={preset.get('lens')}mm")
- try: compositor.setup_compositor(cfg.get('style',{}).get('color_grade','warm_contrast'),True)
- except Exception as exc: print(f'[voxelstory] WARNING compositor disabled: {exc}'); scene.use_nodes=False
- if a.save_blend:bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(a.save_blend))
- print(f"[voxelstory] rendering {scene.frame_end} frames at {fmt['width']}x{fmt['height']}"); bpy.ops.render.render(animation=True); print('[voxelstory] render finished')
-if __name__=='__main__':
- try:main()
- except Exception:traceback.print_exc();sys.exit(1)
+def _parse():
+    argv = sys.argv
+    if "--" in argv: argv = argv[argv.index("--") + 1:]
+    p=argparse.ArgumentParser()
+    p.add_argument("--story",required=True); p.add_argument("--timeline",required=True)
+    p.add_argument("--render-config",required=True,dest="render_config")
+    p.add_argument("--lipsync",default=""); p.add_argument("--output",required=True)
+    p.add_argument("--preview-seconds",type=float,default=0); p.add_argument("--save-blend",default="")
+    p.add_argument("--luanti-motion",default="",dest="luanti_motion")
+    p.add_argument("--luanti-stage",default="",dest="luanti_stage")
+    return p.parse_args()
+
+a = _parse()
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+import bpy
+sys.path.insert(0, str(ROOT / "blender"))
+import minecraft_materials as mc
+from render_settings import setup as setup_render
+from compositor import setup_compositor
+from lights import add_lights
+from cameras import setup_camera
+
+story = json.loads(pathlib.Path(a.story).read_text(encoding="utf-8"))
+timeline = json.loads(pathlib.Path(a.timeline).read_text(encoding="utf-8"))
+rcfg = json.loads(pathlib.Path(a.render_config).read_text(encoding="utf-8"))
+lipsync = json.loads(pathlib.Path(a.lipsync).read_text(encoding="utf-8")) if a.lipsync and pathlib.Path(a.lipsync).exists() else {}
+
+fmt = story.get("meta", {}).get("format", {})
+w = int(fmt.get("width", 1080)); h = int(fmt.get("height", 1920)); fps = int(fmt.get("fps", 24))
+total_frames = int(timeline.get("total_frames", fps * 10))
+if a.preview_seconds > 0: total_frames = min(total_frames, int(a.preview_seconds * fps))
+
+# Scene reset
+bpy.ops.wm.read_factory_settings(use_empty=True)
+scene = bpy.context.scene; scene.name="VoxelScene"
+scene.render.resolution_x = w; scene.render.resolution_y = h
+scene.render.fps = fps; scene.frame_start = 1; scene.frame_end = total_frames
+
+setup_render(rcfg, scene)
+
+# World / Stage
+has_luanti_stage = bool(a.luanti_stage) and pathlib.Path(a.luanti_stage).exists()
+has_luanti_motion = bool(a.luanti_motion) and pathlib.Path(a.luanti_motion).exists()
+
+if has_luanti_stage:
+    from import_luanti_world import import_stage, apply_motion
+    stage_obj = import_stage(a.luanti_stage)
+    if has_luanti_motion:
+        import luanti.convert_motion as cm
+        motion_data = cm.convert(cm.load(a.luanti_motion), fps)
+        apply_motion(motion_data, fps)
+    print("[voxelstory] mode=luanti_import")
+else:
+    from build_world import build_stage, build_ground, build_tree
+    from build_characters import build_characters
+    all_objs = build_stage() + build_ground()
+    for tx,tz in [(-5,-5),(5,-5),(-6,4),(6,4),(0,7)]: all_objs+=build_tree(tx,tz)
+    build_characters(story, timeline, lipsync)
+    print(f"[voxelstory] mode=procedural world_objects={len(all_objs)}")
+
+# Sky
+world = bpy.data.worlds.new("MinecraftSky"); scene.world = world
+world.use_nodes = True; bg = world.node_tree.nodes.get("Background")
+if bg: bg.inputs["Color"].default_value = mc._PALETTE["sky_top"]; bg.inputs["Strength"].default_value = 1.0
+
+# Explosion effect
+for sc in story.get("scenes", []):
+    for ev in (sc.get("events") or []):
+        if ev.get("type") == "tnt_explosion":
+            from effects import explosion, add_smoke_volume
+            boom_frame = int(round(float(ev.get("time", 5.42)) * fps))
+            explosion((0, 1.5, -0.8), boom_frame)
+            add_smoke_volume((0, 1.5, -0.8), boom_frame)
+
+add_lights(scene)
+setup_camera(story, scene, rcfg)
+setup_compositor(scene, rcfg)
+
+if a.save_blend: bpy.ops.wm.save_as_mainfile(filepath=a.save_blend)
+
+pathlib.Path(a.output).parent.mkdir(parents=True, exist_ok=True)
+scene.render.filepath = a.output; scene.render.image_settings.file_format="FFMPEG"
+scene.render.ffmpeg.format="MPEG4"; scene.render.ffmpeg.codec="H264"; scene.render.ffmpeg.constant_rate_factor="MEDIUM"
+bpy.ops.render.render(animation=True)
