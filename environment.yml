@@ -1,10 +1,9 @@
-name: voxelstory-engine
+name: voxelstory
 channels:
   - conda-forge
 dependencies:
   - python=3.10
-  - pyyaml
-  - jsonschema
-  - numpy
-  - pytest
   - ffmpeg
+  - pip
+  - pip:
+      - -r requirements.txt
