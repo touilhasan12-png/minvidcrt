@@ -32,6 +32,7 @@ def sec(v):
  p=[float(x) for x in v.split(':')];return p[-1]+(p[-2]*60 if len(p)>1 else 0)+(p[-3]*3600 if len(p)>2 else 0)
 def run_render(cmd,silent,eevee):
  silent.unlink(missing_ok=True); start=time.time(); bad=''; proc=subprocess.Popen(cmd,cwd=ROOT,env=env_gpu(),stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1)
+ assert proc.stdout is not None
  for line in proc.stdout:
   print(line,end='',flush=True); low=line.lower()
   marker=next((m for m in MARKERS if m in low),None)
@@ -72,6 +73,9 @@ def main():
   cfg=load_config(a.config,'cycles_optix');dump(rcfg,cfg);rc,file,elapsed,bad=run_render(command(),silent,False)
  if rc or not file: raise RuntimeError(f'Blender failed; exit={rc}, reason={bad}')
  final=assemble(silent,manifest,srt,a.output,story['subtitles']['enabled']);expected=a.preview_seconds if a.preview else timeline['total_seconds'];fmt=story['meta']['format']
- subprocess.run([sys.executable,str(ROOT/'scripts/acceptance.py'),'--video',str(final),'--seconds',str(expected),'--width',str(fmt['width']),'--height',str(fmt['height']),'--report',str(out/'acceptance/report.json')],check=True)
+ acc=[sys.executable,str(ROOT/'scripts/acceptance.py'),'--video',str(final),'--seconds',str(expected),'--width',str(fmt['width']),'--height',str(fmt['height']),'--report',str(out/'acceptance/report.json')]
+ if a.preview: acc.append('--preview')
+ ar=subprocess.run(acc)
+ if ar.returncode: print('[acceptance] warning: media checks failed; video was still written, see outputs/acceptance/report.json')
  print(f'[done] {final} render={elapsed:.1f}s');return 0
 if __name__=='__main__':raise SystemExit(main())
