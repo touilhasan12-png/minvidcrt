@@ -1,77 +1,16 @@
-"""Scene planner: converts a normalized story into a frame-accurate timeline.
-
-Output structure is consumed by the Blender side (blender/animate_scene.py)
-and by the subtitle / audio generators.
-"""
-
-from __future__ import annotations
-
-from typing import Any, Dict, List
-
-WORDS_PER_SECOND = 2.6
-LINE_GAP_SECONDS = 0.45
-
-
-def estimate_line_seconds(line: str, speed: float = 1.0) -> float:
-    words = max(1, len(line.split()))
-    return max(1.2, words / (WORDS_PER_SECOND * speed) + 0.3)
-
-
-def build_timeline(story: Dict[str, Any]) -> Dict[str, Any]:
-    fmt = story["meta"]["format"]
-    fps = int(fmt["fps"])
-    voices = {c["id"]: c.get("voice", {}) for c in story["characters"]}
-
-    scenes_out: List[Dict[str, Any]] = []
-    lines_out: List[Dict[str, Any]] = []
-    cursor = 0.0
-
-    for scene in story["scenes"]:
-        start = cursor
-        end = start + float(scene["duration"])
-        t = start + 0.6  # small lead-in before first line
-        scene_lines = []
-        for idx, d in enumerate(scene.get("dialogue", [])):
-            speed = float(voices.get(d["character"], {}).get("speed", 1.0) or 1.0)
-            dur = estimate_line_seconds(d["line"], speed)
-            if t + dur > end - 0.2:
-                dur = max(0.8, end - 0.2 - t)
-                if dur <= 0.8 and t >= end - 0.2:
-                    break
-            entry = {
-                "scene_id": scene["id"],
-                "index": idx,
-                "character": d["character"],
-                "line": d["line"],
-                "start": round(t, 3),
-                "end": round(t + dur, 3),
-                "start_frame": int(round(t * fps)),
-                "end_frame": int(round((t + dur) * fps)),
-                "audio_file": f"{scene['id']}_{idx:02d}_{d['character']}.wav",
-            }
-            scene_lines.append(entry)
-            lines_out.append(entry)
-            t += dur + LINE_GAP_SECONDS
-        scenes_out.append({
-            "id": scene["id"],
-            "start": round(start, 3),
-            "end": round(end, 3),
-            "start_frame": int(round(start * fps)),
-            "end_frame": int(round(end * fps)),
-            "camera": scene["camera"],
-            "location": scene["location"],
-            "action": scene["action"],
-            "lines": scene_lines,
-        })
-        cursor = end
-
-    return {
-        "fps": fps,
-        "width": int(fmt["width"]),
-        "height": int(fmt["height"]),
-        "orientation": fmt["orientation"],
-        "total_seconds": round(cursor, 3),
-        "total_frames": int(round(cursor * fps)),
-        "scenes": scenes_out,
-        "lines": lines_out,
-    }
+"""Frame-accurate scene/dialogue/event timeline."""
+WORDS_PER_SECOND=2.6; GAP=.45
+def estimate(line,speed=1):return max(1.2,len(line.split())/(WORDS_PER_SECOND*speed)+.3)
+def build_timeline(story):
+ fmt=story['meta']['format'];fps=int(fmt['fps']);voices={c['id']:c.get('voice',{}) for c in story['characters']};cursor=0;scenes=[];lines=[];events=[]
+ for sc in story['scenes']:
+  start=cursor;end=start+float(sc['duration']);t=start+.6;sl=[]
+  for i,d in enumerate(sc.get('dialogue',[])):
+   dur=min(estimate(d['line'],float(voices.get(d['character'],{}).get('speed',1))),max(.8,end-.2-t))
+   if t>=end-.2:break
+   e={'scene_id':sc['id'],'index':i,'character':d['character'],'line':d['line'],'start':round(t,3),'end':round(t+dur,3),'start_frame':round(t*fps),'end_frame':round((t+dur)*fps),'audio_file':f"{sc['id']}_{i:02d}_{d['character']}.wav"};sl.append(e);lines.append(e);t+=dur+GAP
+  se=[]
+  for ev in sc.get('events',[]):
+   x=dict(ev);x['absolute_time']=round(start+float(ev.get('time',0)),3);x['frame']=max(1,round(x['absolute_time']*fps));events.append(x);se.append(x)
+  scenes.append({'id':sc['id'],'start':round(start,3),'end':round(end,3),'start_frame':round(start*fps),'end_frame':round(end*fps),'camera':sc['camera'],'location':sc['location'],'action':sc['action'],'lines':sl,'events':se});cursor=end
+ return {'fps':fps,'width':int(fmt['width']),'height':int(fmt['height']),'orientation':fmt['orientation'],'total_seconds':round(cursor,3),'total_frames':round(cursor*fps),'scenes':scenes,'lines':lines,'events':events}

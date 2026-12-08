@@ -1,42 +1,28 @@
-"""Import Luanti stage.obj + motion.json into the current Blender scene."""
-from __future__ import annotations
+"""Import Luanti OBJ and map Luanti (X,Y-up,Z) to Blender (X,Y,Z-up)."""
 import bpy, json, math, pathlib
-from . import minecraft_materials as mc
+import minecraft_materials as mc
 
-def import_stage(obj_path: str) -> bpy.types.Object | None:
-    p = pathlib.Path(obj_path)
-    if not p.exists(): print(f"[import] stage OBJ not found: {p}"); return None
-    bpy.ops.wm.obj_import(filepath=str(p)); obj=bpy.context.selected_objects[-1] if bpy.context.selected_objects else None
-    if obj: mc.apply(obj, "wood_planks")
-    return obj
+def import_stage(path):
+    p=pathlib.Path(path)
+    if not p.exists(): return None
+    bpy.ops.wm.obj_import(filepath=str(p)); selected=list(bpy.context.selected_objects)
+    root=bpy.data.objects.new("LuantiStage",None); bpy.context.scene.collection.objects.link(root)
+    for o in selected:
+        o.parent=root; o.rotation_euler[0]=math.radians(90)
+        if hasattr(o.data,"materials") and not o.data.materials: mc.apply(o,"wood_planks")
+    return root
 
-def apply_motion(motion_json: str | dict, fps: int = 24) -> dict[str, bpy.types.Object]:
-    if isinstance(motion_json, str):
-        motion = json.loads(pathlib.Path(motion_json).read_text(encoding="utf-8"))
-    else:
-        motion = motion_json
-    placed: dict[str, bpy.types.Object] = {}
-    for actor_id, data in motion.items():
-        frames = data.get("frames") or []
-        if not frames: continue
-        bpy.ops.mesh.primitive_cube_add(size=1)
-        obj = bpy.context.active_object; obj.name = actor_id
-        mat_name = "villager" if "villager" in actor_id else ("chicken" if "chicken" in actor_id else "tnt_side")
-        mc.apply(obj, mat_name)
-        if actor_id == "villager":
-            obj.scale = (0.75, 0.38, 1.80)
-        elif actor_id == "chicken":
-            obj.scale = (0.45, 0.45, 0.45)
-        else:
-            obj.scale = (1.0, 1.0, 1.0)
-        for f in frames:
-            fr = f["frame"]; pos = f["pos"]; yaw = f.get("yaw", 0)
-            bpy.context.scene.frame_set(fr)
-            obj.location = (pos["x"] if isinstance(pos, dict) else pos[0],
-                            pos["y"] if isinstance(pos, dict) else pos[1],
-                            pos["z"] if isinstance(pos, dict) else pos[2])
-            obj.rotation_euler[2] = math.radians(yaw)
-            obj.keyframe_insert(data_path="location", frame=fr)
-            obj.keyframe_insert(data_path="rotation_euler", frame=fr)
-        placed[actor_id] = obj
+def apply_motion(motion,fps=24):
+    if isinstance(motion,str): motion=json.loads(pathlib.Path(motion).read_text())
+    placed={}
+    for aid,data in motion.items():
+      frames=data.get("frames",[])
+      if not frames: continue
+      bpy.ops.mesh.primitive_cube_add(size=1); o=bpy.context.object; o.name=aid
+      typ="villager" if "villager" in aid else "chicken" if "chicken" in aid else "tnt_side"; mc.apply(o,typ)
+      o.scale=(.38,.38,.9) if typ=="villager" else ((.45,.45,.45) if typ=="chicken" else (.5,.5,.5))
+      for row in frames:
+        p=row["pos"]; x=p.get("x",0) if isinstance(p,dict) else p[0]; up=p.get("y",0) if isinstance(p,dict) else p[1]; depth=p.get("z",0) if isinstance(p,dict) else p[2]
+        fr=max(1,int(row["frame"])+1); o.location=(x,depth,up); o.rotation_euler[2]=-float(row.get("yaw",0)); o.keyframe_insert("location",frame=fr); o.keyframe_insert("rotation_euler",frame=fr)
+      placed[aid]=o
     return placed
