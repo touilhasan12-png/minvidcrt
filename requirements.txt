@@ -1,8 +1,6 @@
+# Core dependencies. These must install for the pipeline to run.
 jsonschema>=4.22.0
 PyYAML>=6.0.1
 numpy>=1.26.0
 soundfile>=0.12.1
 pytest>=8.0.0
-# Kokoro 0.8+ currently excludes Python 3.13, which Colab may use.
-kokoro>=0.9.4,<1; python_version < "3.13"
-kokoro==0.7.16; python_version >= "3.13"

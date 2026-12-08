@@ -1,0 +1,7 @@
+# Optional neural voices (Kokoro). Installation is best-effort.
+# Kokoro 0.8+ declares Requires-Python >=3.10,<3.13, so on Colab runtimes that
+# already use Python 3.13 pip can only resolve the older 0.7.x line.
+# If nothing installs, the engine automatically falls back to espeak-ng voices.
+kokoro>=0.9.4,<1; python_version < "3.13"
+kokoro==0.7.16; python_version >= "3.13"
+misaki[en]>=0.9.3; python_version < "3.13"
