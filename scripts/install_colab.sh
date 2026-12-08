@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# MinVidCRT Colab installer. T4 GPU is mandatory. No Xvfb is installed or used.
+# MinVidCRT Colab installer. T4 GPU is mandatory.
+# Luanti reference capture uses Xvfb/openbox. Blender Eevee/Cycles render uses NVIDIA EGL/OptiX without Xvfb.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TOOLS="$ROOT/.tools"
-mkdir -p "$TOOLS" "$ROOT/outputs"/{audio,lipsync,subtitles,renders,final,luanti_logs,motion,world_obj,acceptance}
+mkdir -p "$TOOLS" "$ROOT/outputs"/{audio,lipsync,subtitles,renders,final,luanti_logs,motion,world_obj,acceptance,luanti}
 
 fail(){ echo "خطأ: $*" >&2; exit 2; }
 command -v nvidia-smi >/dev/null || fail "لم يتم العثور على NVIDIA GPU. فعّل Runtime > Change runtime type > T4 GPU."
@@ -16,6 +17,7 @@ echo "[setup] python $PYVER at $PYBIN"
 echo "[setup] installing system packages"
 sudo apt-get update -qq -o APT::Update::Error-Mode=any || true
 sudo apt-get install -y -qq software-properties-common ffmpeg espeak-ng libsndfile1 wget unzip xz-utils git jq \
+ xvfb openbox x11-utils \
  libgl1 libglvnd0 libegl1 libgles2 libx11-6 libxi6 libxrender1 libxkbcommon0 libopenal1 >/dev/null
 
 # NVIDIA EGL registration: Blender Eevee must use T4 without DISPLAY and without Xvfb.
@@ -65,7 +67,7 @@ fi
 
 # Meshport is LGPL-3.0+, kept as an external integration with attribution.
 MESHPORT="$TOOLS/meshport"
-if [[ ! -d "$MESHPORT/.git" ]]; then git clone -q --depth 1 https://github.com/random-geek/meshport.git "$MESHPORT"; else git -C "$MESHPORT" pull --ff-only -q; fi
+if [[ ! -d "$MESHPORT/.git" ]]; then git clone -q --depth 1 https://github.com/random-geek/meshport.git "$MESHPORT"; else git -C "$MESHPORT" pull --ff-only -q || true; fi
 
 # Blender LTS.
 BLENDER_VERSION="${BLENDER_VERSION:-4.5.1}"; SERIES="${BLENDER_VERSION%.*}"
