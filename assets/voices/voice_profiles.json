@@ -1,0 +1,46 @@
+{
+  "default": {
+    "engine": "chatterbox",
+    "seed": 42,
+    "exaggeration": 0.5,
+    "cfg_weight": 0.5,
+    "speed": 1.0,
+    "type": "default",
+    "note": "Reference Default Voice with seed 42, as required."
+  },
+  "hero": {
+    "engine": "chatterbox",
+    "seed": 42,
+    "exaggeration": 0.5,
+    "cfg_weight": 0.5,
+    "type": "young_male"
+  },
+  "villager": {
+    "engine": "chatterbox",
+    "seed": 42,
+    "exaggeration": 0.45,
+    "cfg_weight": 0.55,
+    "type": "old_male"
+  },
+  "guide": {
+    "engine": "chatterbox",
+    "seed": 123,
+    "exaggeration": 0.55,
+    "cfg_weight": 0.45,
+    "type": "young_female"
+  },
+  "rival": {
+    "engine": "chatterbox",
+    "seed": 777,
+    "exaggeration": 0.7,
+    "cfg_weight": 0.35,
+    "type": "deep"
+  },
+  "narrator": {
+    "engine": "chatterbox",
+    "seed": 42,
+    "exaggeration": 0.35,
+    "cfg_weight": 0.6,
+    "type": "default"
+  }
+}
