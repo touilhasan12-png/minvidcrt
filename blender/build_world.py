@@ -2,6 +2,10 @@
 
 Builds ground, terrain noise, trees, simple structures and props from a
 world template id. Block count is capped by quality.max_blocks.
+
+NOTE: Every Blender object gets its own *object-level* material slot so that
+      a single shared Mesh (.data) can be reused for all blocks while each
+      block still shows the correct colour.
 """
 
 import math
@@ -46,17 +50,16 @@ TEMPLATES = {
     },
 }
 
-_BLOCK_MESH = None
 
-
-def _block_mesh():
-    global _BLOCK_MESH
-    if _BLOCK_MESH is None:
-        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, 0, -999))
-        src = bpy.context.active_object
-        _BLOCK_MESH = src.data
-        bpy.data.objects.remove(src, do_unlink=True)
-    return _BLOCK_MESH
+def _make_block_mesh():
+    """Return a plain 1x1x1 cube mesh (not linked to the scene)."""
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, 0, -9999))
+    src = bpy.context.active_object
+    mesh = src.data.copy()
+    bpy.data.objects.remove(src, do_unlink=True)
+    # Clear any default materials so each object gets its own
+    mesh.materials.clear()
+    return mesh
 
 
 class WorldBuilder:
@@ -68,25 +71,18 @@ class WorldBuilder:
         self.collection = bpy.data.collections.new("World")
         bpy.context.scene.collection.children.link(self.collection)
         self.height_map = {}
+        self._block_mesh = _make_block_mesh()
 
-    def add_block(self, x, y, z, material):
+    def add_block(self, x, y, z, material_name):
         if self.count >= self.max_blocks:
             return None
-        obj = bpy.data.objects.new(f"blk_{self.count}", _block_mesh())
+        # Create a fresh copy of the mesh for this block so materials are isolated
+        mesh = self._block_mesh.copy()
+        mat = get_material(material_name, self.palette)
+        mesh.materials.append(mat)
+        obj = bpy.data.objects.new(f"blk_{self.count}", mesh)
         obj.location = (x + 0.5, y + 0.5, z + 0.5)
-        obj.data = _block_mesh()
         self.collection.objects.link(obj)
-        mat = get_material(material, self.palette)
-        if obj.data.materials:
-            pass
-        obj.material_slots_update if False else None
-        obj.data = _block_mesh()
-        # per object material using slot override
-        obj.material_slots.data.active_material_index = 0 if obj.material_slots else 0
-        if not obj.data.materials:
-            obj.data.materials.append(mat)
-        else:
-            obj.active_material = mat
         self.count += 1
         return obj
 
@@ -109,6 +105,9 @@ class WorldBuilder:
                 self.add_block(x, y, h - 1, tpl["sub"])
                 if self.count >= self.max_blocks:
                     break
+            if self.count >= self.max_blocks:
+                print(f"[voxelstory] max_blocks {self.max_blocks} reached during terrain.")
+                break
         if tpl.get("water"):
             self._water(half, tpl)
         if tpl.get("lava_pool"):
@@ -123,7 +122,8 @@ class WorldBuilder:
         return self.height_map.get((int(x), int(y)), 0) + 1
 
     def _water(self, half, tpl):
-        cx, cy = self.rng.randint(-half + 5, half - 5), self.rng.randint(-half + 5, half - 5)
+        cx = self.rng.randint(-half + 5, half - 5)
+        cy = self.rng.randint(-half + 5, half - 5)
         for x in range(cx - 3, cx + 4):
             for y in range(cy - 3, cy + 4):
                 if (x - cx) ** 2 + (y - cy) ** 2 <= 9:
@@ -157,33 +157,40 @@ class WorldBuilder:
         x0 = 7 + index * 9
         y0 = 5 + index * 3
         base = self.height_map.get((x0, y0), 0) + 1
-        w, d, h = 5, 5, 4
+        w, d, h_walls = 5, 5, 4
         wall = tpl.get("accent", "wood")
         for dx in range(w):
             for dy in range(d):
-                for dz in range(h):
+                for dz in range(h_walls):
                     edge = dx in (0, w - 1) or dy in (0, d - 1)
-                    if edge and not (dx == w // 2 and dy == 0 and dz < 2):
+                    is_door = dx == w // 2 and dy == 0 and dz < 2
+                    if edge and not is_door:
                         self.add_block(x0 + dx, y0 + dy, base + dz, wall)
+        # Roof slab
         for dx in range(-1, w + 1):
             for dy in range(-1, d + 1):
-                self.add_block(x0 + dx, y0 + dy, base + h, "stone")
+                self.add_block(x0 + dx, y0 + dy, base + h_walls, "stone")
 
 
 def add_prop(obj_spec, palette, world_builder):
-    """Add a story object (glowing block, chest, etc.) and return the object."""
+    """Add a story object (glowing block, chest, etc.) and return the Blender object."""
     pos = obj_spec.get("position", [0, 1, -4])
-    x, z, y = float(pos[0]), float(pos[1]), float(pos[2])
+    x = float(pos[0])
+    y = float(pos[2]) if len(pos) > 2 else 0.0
+    z_offset = float(pos[1])
     ground = world_builder.ground_at(round(x), round(y))
-    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(x, y, ground + max(0.5, z)))
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(x, y, ground + max(0.5, z_offset)))
     obj = bpy.context.active_object
     obj.name = obj_spec.get("id", "prop")
+    obj.data.materials.clear()
     obj.data.materials.append(get_material(obj_spec.get("color", "cyan_glow"), palette))
-    if obj_spec.get("type", "").endswith("glowing_block") or "glow" in obj_spec.get("type", ""):
+    # Attach a point light so glowing props emit cinematic light
+    obj_type = obj_spec.get("type", "")
+    if "glow" in obj_type or obj_type.endswith("glowing_block"):
         light_data = bpy.data.lights.new(name=f"{obj.name}_light", type="POINT")
         light_data.energy = 400
         light_data.color = (0.2, 0.9, 1.0)
-        light = bpy.data.objects.new(f"{obj.name}_light", light_data)
-        light.location = obj.location
-        bpy.context.scene.collection.objects.link(light)
+        light_obj = bpy.data.objects.new(f"{obj.name}_light", light_data)
+        light_obj.location = obj.location
+        bpy.context.scene.collection.objects.link(light_obj)
     return obj
