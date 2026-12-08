@@ -1,0 +1,9 @@
+{
+  "id": "cozy_cabin",
+  "ground": "grass",
+  "biome_palette": ["grass", "wood", "leaf", "stone"],
+  "structures": ["small_cabin", "path", "tower_frame"],
+  "ambient_particles": ["dust"],
+  "lighting": "morning_soft",
+  "camera_safe_zones": [[0, 2, 8], [3, 2, 6]]
+}

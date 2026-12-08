@@ -1,0 +1,65 @@
+{
+  "meta": {
+    "title": "Two Builders",
+    "language": "en",
+    "format": {
+      "orientation": "vertical",
+      "width": 1080,
+      "height": 1920,
+      "fps": 24,
+      "duration_seconds": 18
+    }
+  },
+  "characters": [
+    {
+      "id": "builder_a",
+      "name": "Kai",
+      "appearance": {
+        "shirt_color": "red",
+        "pants_color": "navy",
+        "hair_color": "black"
+      }
+    },
+    {
+      "id": "builder_b",
+      "name": "Luna",
+      "appearance": {
+        "shirt_color": "yellow",
+        "pants_color": "brown",
+        "hair_color": "blonde"
+      }
+    }
+  ],
+  "world": {
+    "template": "cozy_cabin",
+    "time_of_day": "morning",
+    "weather": "clear",
+    "mood": "friendly"
+  },
+  "scenes": [
+    {
+      "id": "scene_01",
+      "duration": 18,
+      "location": "cabin_front",
+      "camera": {
+        "shot": "medium_two_shot",
+        "movement": "gentle_orbit",
+        "focus": "builder_a"
+      },
+      "action": "Two builders stand outside a small cabin and look at a huge unfinished tower.",
+      "dialogue": [
+        {
+          "character": "builder_a",
+          "line": "Tell me the tower is not leaning."
+        },
+        {
+          "character": "builder_b",
+          "line": "It is not leaning. It is expressing itself."
+        }
+      ]
+    }
+  ],
+  "subtitles": {
+    "enabled": true
+  }
+}

@@ -1,0 +1,129 @@
+{
+  "meta": {
+    "title": "The Lost Block",
+    "language": "en",
+    "format": {
+      "orientation": "vertical",
+      "width": 1080,
+      "height": 1920,
+      "fps": 24,
+      "duration_seconds": 28
+    },
+    "style": {
+      "visual_style": "cinematic voxel adventure",
+      "tone": "mysterious but family friendly",
+      "quality": "high"
+    }
+  },
+  "characters": [
+    {
+      "id": "hero",
+      "name": "Eli",
+      "type": "blocky_human",
+      "appearance": {
+        "shirt_color": "blue",
+        "pants_color": "dark gray",
+        "hair_color": "brown",
+        "eye_color": "green"
+      },
+      "voice": {
+        "type": "young_male",
+        "speed": 1.0
+      }
+    },
+    {
+      "id": "guide",
+      "name": "Mira",
+      "type": "blocky_human",
+      "appearance": {
+        "shirt_color": "purple",
+        "pants_color": "black",
+        "hair_color": "black",
+        "eye_color": "blue"
+      },
+      "voice": {
+        "type": "young_female",
+        "speed": 1.0
+      }
+    }
+  ],
+  "world": {
+    "template": "forest_village",
+    "time_of_day": "sunset",
+    "weather": "clear",
+    "mood": "warm cinematic",
+    "objects": [
+      {
+        "type": "glowing_block",
+        "id": "lost_block",
+        "position": [0, 1, -4],
+        "color": "cyan"
+      }
+    ]
+  },
+  "scenes": [
+    {
+      "id": "scene_01",
+      "duration": 8,
+      "location": "forest_path",
+      "camera": {
+        "shot": "wide_establishing",
+        "movement": "slow_dolly_forward",
+        "focus": "hero"
+      },
+      "action": "Eli walks through a blocky forest and notices a strange cyan glow between the trees.",
+      "dialogue": [
+        {
+          "character": "hero",
+          "line": "What is that light doing out here?"
+        }
+      ]
+    },
+    {
+      "id": "scene_02",
+      "duration": 10,
+      "location": "village_gate",
+      "camera": {
+        "shot": "medium_two_shot",
+        "movement": "gentle_orbit",
+        "focus": "hero"
+      },
+      "action": "Mira steps out from behind a wooden gate and warns Eli not to touch the glowing block.",
+      "dialogue": [
+        {
+          "character": "guide",
+          "line": "Stop. That block is older than the village."
+        },
+        {
+          "character": "hero",
+          "line": "Then why does it feel like it is calling me?"
+        }
+      ]
+    },
+    {
+      "id": "scene_03",
+      "duration": 10,
+      "location": "glowing_clearing",
+      "camera": {
+        "shot": "orbit_reveal",
+        "movement": "slow_orbit",
+        "focus": "lost_block"
+      },
+      "action": "The cyan block rises above the ground and lights up the entire forest.",
+      "dialogue": [
+        {
+          "character": "guide",
+          "line": "It has chosen a new keeper."
+        }
+      ]
+    }
+  ],
+  "music": {
+    "mood": "soft mysterious adventure",
+    "volume": 0.18
+  },
+  "subtitles": {
+    "enabled": true,
+    "style": "clean_white_with_shadow"
+  }
+}

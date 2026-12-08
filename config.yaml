@@ -1,0 +1,62 @@
+video:
+  orientation: vertical
+  width: 1080
+  height: 1920
+  fps: 24
+  duration_limit_seconds: 60
+
+render:
+  engine: CYCLES
+  device: CUDA
+  force_gpu: true
+  samples: 96
+  denoise: true
+  resolution_percentage: 100
+  tile_size: 256
+  output_format: FFMPEG
+  codec: H264
+  container: MPEG4
+
+quality:
+  profile: colab_t4_balanced
+  max_texture_size: 1024
+  max_particles: 2500
+  max_blocks: 18000
+  max_shadow_lights: 3
+  motion_blur: true
+
+profiles:
+  colab_t4_fast:
+    samples: 48
+    resolution_percentage: 80
+    denoise: true
+    max_blocks: 9000
+    max_shadow_lights: 2
+    motion_blur: false
+  colab_t4_balanced:
+    samples: 96
+    resolution_percentage: 100
+    denoise: true
+    max_blocks: 18000
+    max_shadow_lights: 3
+    motion_blur: true
+  colab_t4_quality:
+    samples: 160
+    resolution_percentage: 100
+    denoise: true
+    max_blocks: 26000
+    max_shadow_lights: 4
+    motion_blur: true
+
+style:
+  visual_style: cinematic voxel adventure
+  color_grade: warm_contrast
+  safe_branding: true
+
+paths:
+  normalized_story: outputs/normalized_story.json
+  audio_dir: outputs/audio
+  lipsync_dir: outputs/lipsync
+  subtitles_dir: outputs/subtitles
+  renders_dir: outputs/renders
+  final_dir: outputs/final

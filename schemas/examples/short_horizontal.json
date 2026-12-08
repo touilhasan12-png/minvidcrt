@@ -1,0 +1,71 @@
+{
+  "meta": {
+    "title": "Bridge Over Lava",
+    "language": "en",
+    "format": {
+      "orientation": "horizontal",
+      "width": 1920,
+      "height": 1080,
+      "fps": 24,
+      "duration_seconds": 20
+    }
+  },
+  "characters": [
+    {
+      "id": "hero",
+      "name": "Nora",
+      "type": "blocky_human",
+      "appearance": {
+        "shirt_color": "orange",
+        "pants_color": "black",
+        "hair_color": "dark brown",
+        "eye_color": "blue"
+      }
+    }
+  ],
+  "world": {
+    "template": "lava_cave",
+    "time_of_day": "night",
+    "weather": "clear",
+    "mood": "dangerous cinematic"
+  },
+  "scenes": [
+    {
+      "id": "scene_01",
+      "duration": 8,
+      "location": "lava_bridge",
+      "camera": {
+        "shot": "wide_establishing",
+        "movement": "slow_dolly_forward",
+        "focus": "hero"
+      },
+      "action": "Nora stands on a stone bridge above glowing lava.",
+      "dialogue": [
+        {
+          "character": "hero",
+          "line": "One wrong step and this whole bridge is gone."
+        }
+      ]
+    },
+    {
+      "id": "scene_02",
+      "duration": 12,
+      "location": "lava_bridge",
+      "camera": {
+        "shot": "low_angle_hero",
+        "movement": "slow_push_in",
+        "focus": "hero"
+      },
+      "action": "Nora runs forward as blocks fall behind her.",
+      "dialogue": [
+        {
+          "character": "hero",
+          "line": "Run now. Think later."
+        }
+      ]
+    }
+  ],
+  "subtitles": {
+    "enabled": true
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "id": "lava_cave",
+  "ground": "stone",
+  "biome_palette": ["stone", "lava", "black", "orange"],
+  "structures": ["stone_bridge", "basalt_columns"],
+  "ambient_particles": ["embers", "heat_haze"],
+  "lighting": "lava_glow",
+  "camera_safe_zones": [[0, 2, 8], [6, 3, 6]]
+}

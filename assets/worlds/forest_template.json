@@ -1,0 +1,9 @@
+{
+  "id": "forest_village",
+  "ground": "grass",
+  "biome_palette": ["grass", "dirt", "wood", "leaf", "stone", "water"],
+  "structures": ["small_house", "wooden_gate", "path", "well"],
+  "ambient_particles": ["fireflies", "dust"],
+  "lighting": "sunset_warm",
+  "camera_safe_zones": [[0, 2, 8], [4, 2, 6], [-4, 2, 6]]
+}

@@ -1,0 +1,15 @@
+{
+  "id": "default_hero",
+  "name": "Hero",
+  "type": "blocky_human",
+  "appearance": {
+    "shirt_color": "blue",
+    "pants_color": "dark gray",
+    "hair_color": "brown",
+    "eye_color": "green"
+  },
+  "voice": {
+    "type": "young_male",
+    "speed": 1.0
+  }
+}
