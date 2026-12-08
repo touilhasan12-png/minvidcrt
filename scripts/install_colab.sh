@@ -28,20 +28,27 @@ if [[ ! -x "$BLENDER_DIR/blender" ]]; then
 fi
 ln -sfn "$BLENDER_DIR" "$TOOLS/blender"
 
-if [[ ! -x "$TOOLS/rhubarb/rhubarb" ]]; then
+RHUBARB_BIN=""
+if [[ -x "$TOOLS/rhubarb/rhubarb" ]]; then
+  RHUBARB_BIN="$TOOLS/rhubarb/rhubarb"
+else
   RHUBARB_VERSION="1.13.0"
   wget -q -O "$TOOLS/rhubarb.zip" "https://github.com/DanielSWolf/rhubarb-lip-sync/releases/download/v${RHUBARB_VERSION}/Rhubarb-Lip-Sync-${RHUBARB_VERSION}-Linux.zip" || true
   if [[ -s "$TOOLS/rhubarb.zip" ]]; then
     rm -rf "$TOOLS/rhubarb"
+    mkdir -p "$TOOLS/rhubarb"
     unzip -q "$TOOLS/rhubarb.zip" -d "$TOOLS/rhubarb"
-    chmod +x "$TOOLS/rhubarb/rhubarb" || true
+    rm -f "$TOOLS/rhubarb.zip"
+    RHUBARB_BIN="$(find "$TOOLS/rhubarb" -type f -name rhubarb -print -quit || true)"
+    if [[ -n "$RHUBARB_BIN" ]]; then chmod +x "$RHUBARB_BIN"; fi
   fi
 fi
+RHUBARB_DIR="$(dirname "${RHUBARB_BIN:-$TOOLS/rhubarb/rhubarb}")"
 
 cat > "$ROOT/.env.colab" <<EOF
 export VOXELSTORY_ROOT="$ROOT"
 export BLENDER_BIN="$TOOLS/blender/blender"
-export PATH="$TOOLS/rhubarb:\$PATH"
+export PATH="$RHUBARB_DIR:\$PATH"
 EOF
 
 echo "Installation complete. Run: source .env.colab && python scripts/run_pipeline.py --script schemas/examples/short_vertical.json"
