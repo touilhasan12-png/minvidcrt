@@ -24,7 +24,24 @@ echo "[setup] python $PYVER at $PYBIN"
 
 echo "[setup] installing system packages"
 sudo apt-get update -qq -o APT::Update::Error-Mode=any >/dev/null 2>&1 || sudo apt-get update -qq || true
-sudo apt-get install -y -qq ffmpeg espeak-ng libsndfile1 wget xz-utils unzip libgl1 libx11-6 libxi6 libxrender1 libxkbcommon0 >/dev/null
+sudo apt-get install -y -qq ffmpeg espeak-ng libsndfile1 wget xz-utils unzip \
+  libgl1 libglvnd0 libegl1 libgles2 libx11-6 libxi6 libxrender1 libxkbcommon0 >/dev/null
+
+# Force NVIDIA EGL for Blender Eevee in headless Colab. Do not use xvfb.
+echo "[setup] configuring NVIDIA EGL for headless Eevee"
+sudo mkdir -p /usr/share/glvnd/egl_vendor.d
+if ldconfig -p | grep -q 'libEGL_nvidia.so.0'; then
+  sudo tee /usr/share/glvnd/egl_vendor.d/10_nvidia.json >/dev/null <<'JSON'
+{
+    "file_format_version" : "1.0.0",
+    "ICD" : {
+        "library_path" : "libEGL_nvidia.so.0"
+    }
+}
+JSON
+else
+  echo "[setup] WARNING: libEGL_nvidia.so.0 not visible yet; the T4 driver may expose it after runtime restart."
+fi
 
 echo "[setup] installing core python packages"
 "$PYBIN" -m pip install -q --upgrade pip
@@ -33,9 +50,7 @@ if ! "$PYBIN" -m pip install -q -r "$ROOT/requirements.txt"; then
   exit 3
 fi
 
-# ---------------------------------------------------------------------------
 # Optional: Kokoro neural TTS. Never fatal: espeak-ng is the guaranteed fallback.
-# ---------------------------------------------------------------------------
 SKIP_TTS="${SKIP_TTS:-0}"
 TTS_ENGINE="espeak-ng"
 if [[ "$SKIP_TTS" == "1" ]]; then
@@ -54,9 +69,7 @@ else
   fi
 fi
 
-# ---------------------------------------------------------------------------
 # Blender
-# ---------------------------------------------------------------------------
 BLENDER_VERSION="${BLENDER_VERSION:-4.2.5}"
 BLENDER_SERIES="$(echo "$BLENDER_VERSION" | cut -d. -f1,2)"
 BLENDER_DIR="$TOOLS/blender-$BLENDER_VERSION-linux-x64"
@@ -74,9 +87,7 @@ fi
 ln -sfn "$BLENDER_DIR" "$TOOLS/blender"
 "$TOOLS/blender/blender" --version | head -n 1
 
-# ---------------------------------------------------------------------------
 # Optional: Rhubarb Lip Sync. Falls back to the built-in amplitude analyser.
-# ---------------------------------------------------------------------------
 RHUBARB_BIN=""
 if [[ -x "$TOOLS/rhubarb/rhubarb" ]]; then
   RHUBARB_BIN="$TOOLS/rhubarb/rhubarb"
@@ -108,6 +119,10 @@ export VOXELSTORY_ROOT="$ROOT"
 export BLENDER_BIN="$TOOLS/blender/blender"
 export VOXELSTORY_TTS="$TTS_ENGINE"
 export PATH="$RHUBARB_DIR:\$PATH"
+export __EGL_VENDOR_LIBRARY_FILENAMES="/usr/share/glvnd/egl_vendor.d/10_nvidia.json"
+export __GLX_VENDOR_LIBRARY_NAME="nvidia"
+export LIBGL_ALWAYS_SOFTWARE="0"
+export VOXELSTORY_FORCE_GPU="1"
 EOF
 
 echo
@@ -115,6 +130,7 @@ echo "====================================================="
 echo " Installation complete"
 echo " GPU      : $(command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi --query-gpu=name --format=csv,noheader | head -n1 || echo 'none')"
 echo " Blender  : $TOOLS/blender/blender"
+echo " EGL JSON : /usr/share/glvnd/egl_vendor.d/10_nvidia.json"
 echo " Voices   : $TTS_ENGINE"
 echo " Lip sync : $([[ -n \"$RHUBARB_BIN\" ]] && echo rhubarb || echo builtin)"
 echo "====================================================="
