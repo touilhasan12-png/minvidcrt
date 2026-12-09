@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
 # MinVidCRT Colab installer. T4 GPU is mandatory.
 # Luanti reference capture uses Xvfb/openbox. Blender Eevee/Cycles render uses NVIDIA EGL/OptiX without Xvfb.
-set -euo pipefail
+# NOTE: no `pipefail` and no `| head -1`: closing a pipe early killed the producer with SIGPIPE (exit 141).
+set -eu
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TOOLS="$ROOT/.tools"
 mkdir -p "$TOOLS" "$ROOT/outputs"/{audio,lipsync,subtitles,renders,final,luanti_logs,motion,world_obj,acceptance,luanti}
 
 fail(){ echo "خطأ: $*" >&2; exit 2; }
+first(){ sed -n 1p; }   # reads all input, never closes the pipe early
+
 command -v nvidia-smi >/dev/null || fail "لم يتم العثور على NVIDIA GPU. فعّل Runtime > Change runtime type > T4 GPU."
-GPU="$(nvidia-smi --query-gpu=name --format=csv,noheader | head -1)"
+GPU="$(nvidia-smi --query-gpu=name --format=csv,noheader | first)"
 [[ "$GPU" == *T4* ]] || fail "هذا المصنع يتطلب Tesla T4؛ الموجود: $GPU"
 nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader
 
@@ -28,10 +31,10 @@ sudo tee /usr/share/glvnd/egl_vendor.d/10_nvidia.json >/dev/null <<'JSON'
 JSON
 if [[ -d /usr/lib64-nvidia ]]; then
  echo /usr/lib64-nvidia | sudo tee /etc/ld.so.conf.d/zz_nvidia.conf >/dev/null
- sudo ldconfig || true
+ sudo ldconfig >/dev/null 2>&1 || true
 fi
 echo "[setup] EGL vendor files registered:"
-ls -1 /usr/share/glvnd/egl_vendor.d/ | sed 's/^/[setup]   /'
+for f in /usr/share/glvnd/egl_vendor.d/*; do echo "[setup]   $(basename "$f")"; done
 
 # Luanti stable. Ubuntu package is still named minetest in the official PPA.
 echo "[setup] installing Luanti stable"
@@ -40,15 +43,15 @@ sudo apt-get update -qq -o APT::Update::Error-Mode=any || true
 sudo apt-get install -y -qq minetest >/dev/null || fail "تعذر تثبيت Luanti من ppa:minetestdevs/stable"
 LUANTI_BIN="$(command -v luanti || command -v minetest || true)"
 [[ -n "$LUANTI_BIN" ]] || fail "لم يُعثر على luanti/minetest بعد التثبيت"
-LUANTI_VERSION="$($LUANTI_BIN --version | head -1)"; echo "[setup] $LUANTI_VERSION"
-LUANTI_NUM="$(echo "$LUANTI_VERSION" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)"
-$PYBIN - "$LUANTI_NUM" <<'PY'
+LUANTI_VERSION="$($LUANTI_BIN --version 2>&1 | first || true)"; echo "[setup] $LUANTI_VERSION"
+LUANTI_NUM="$(echo "$LUANTI_VERSION" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | first || true)"
+$PYBIN - "${LUANTI_NUM:-0.0.0}" <<'PY'
 import sys
 v=tuple(map(int,(sys.argv[1] or '0.0.0').split('.')))
-if v < (5,10,0): raise SystemExit('Luanti >= 5.10 is required')
+if v < (5,10,0): raise SystemExit('Luanti >= 5.10 is required (found %s)' % sys.argv[1])
 PY
 
-# Pinned VoxeLibre. Prefer the requested immutable ContentDB archive, then verified Git mirror tag/branch.
+# Pinned VoxeLibre. Prefer the requested ContentDB archive, then the GitHub mirror.
 VOXELIBRE_VERSION="${VOXELIBRE_VERSION:-0.92.4}"
 GAMES="$HOME/.luanti/games"; VOX="$GAMES/voxelibre"; mkdir -p "$GAMES"
 if [[ ! -f "$VOX/game.conf" ]]; then
@@ -56,9 +59,11 @@ if [[ ! -f "$VOX/game.conf" ]]; then
  TMP="$TOOLS/voxelibre.zip"; rm -f "$TMP"; rm -rf "$VOX" "$TOOLS/voxelibre-src"
  if wget -q -O "$TMP" "https://cdn.content.luanti.org/uploads/3e11bd7181.zip" && unzip -tq "$TMP" >/dev/null 2>&1; then
    unzip -q "$TMP" -d "$TOOLS/voxelibre-src"
-   SRC="$(find "$TOOLS/voxelibre-src" -maxdepth 2 -name game.conf -printf '%h\n' | head -1)"
-   [[ -n "$SRC" ]] && mv "$SRC" "$VOX"
- else
+   SRC="$(find "$TOOLS/voxelibre-src" -maxdepth 3 -name game.conf -printf '%h\n' | first || true)"
+   if [[ -n "$SRC" ]]; then mv "$SRC" "$VOX"; fi
+ fi
+ if [[ ! -f "$VOX/game.conf" ]]; then
+   rm -rf "$VOX"
    git clone -q --depth 1 --branch "$VOXELIBRE_VERSION" https://github.com/VoxeLibre/VoxeLibre.git "$VOX" 2>/dev/null || \
    git clone -q --depth 1 https://github.com/VoxeLibre/VoxeLibre.git "$VOX"
  fi
@@ -67,16 +72,18 @@ fi
 
 # Meshport is LGPL-3.0+, kept as an external integration with attribution.
 MESHPORT="$TOOLS/meshport"
-if [[ ! -d "$MESHPORT/.git" ]]; then git clone -q --depth 1 https://github.com/random-geek/meshport.git "$MESHPORT"; else git -C "$MESHPORT" pull --ff-only -q || true; fi
+if [[ ! -d "$MESHPORT/.git" ]]; then git clone -q --depth 1 https://github.com/random-geek/meshport.git "$MESHPORT" || echo "[setup] meshport clone failed (optional)"; else git -C "$MESHPORT" pull --ff-only -q || true; fi
 
 # Blender LTS.
 BLENDER_VERSION="${BLENDER_VERSION:-4.5.1}"; SERIES="${BLENDER_VERSION%.*}"
 BDIR="$TOOLS/blender-$BLENDER_VERSION-linux-x64"
 if [[ ! -x "$BDIR/blender" ]]; then
- wget -q --show-progress -O "$TOOLS/blender.tar.xz" "https://download.blender.org/release/Blender${SERIES}/blender-${BLENDER_VERSION}-linux-x64.tar.xz"
- tar -xf "$TOOLS/blender.tar.xz" -C "$TOOLS"; rm "$TOOLS/blender.tar.xz"
+ echo "[setup] downloading Blender $BLENDER_VERSION"
+ wget -q -O "$TOOLS/blender.tar.xz" "https://download.blender.org/release/Blender${SERIES}/blender-${BLENDER_VERSION}-linux-x64.tar.xz"
+ tar -xf "$TOOLS/blender.tar.xz" -C "$TOOLS"; rm -f "$TOOLS/blender.tar.xz"
 fi
-ln -sfn "$BDIR" "$TOOLS/blender"; "$TOOLS/blender/blender" --version | head -1
+ln -sfn "$BDIR" "$TOOLS/blender"
+BLENDER_LINE="$("$TOOLS/blender/blender" --version 2>/dev/null | first || true)"; echo "[setup] $BLENDER_LINE"
 
 "$PYBIN" -m pip install -q --upgrade pip
 "$PYBIN" -m pip install -q -r "$ROOT/requirements.txt"
@@ -87,9 +94,11 @@ if [[ "${SKIP_CHATTERBOX:-0}" != 1 ]]; then
  echo "[setup] preparing Chatterbox Default Voice (seed 42)"
  sudo apt-get install -y -qq python3.11 python3.11-venv >/dev/null 2>&1 || true
  if command -v python3.11 >/dev/null; then
-  python3.11 -m venv "$TOOLS/chatterbox-venv"
-  "$TOOLS/chatterbox-venv/bin/pip" install -q --upgrade pip
-  if "$TOOLS/chatterbox-venv/bin/pip" install -q chatterbox-tts; then TTS_ENGINE=chatterbox; CHATTERBOX_PY="$TOOLS/chatterbox-venv/bin/python"; fi
+  python3.11 -m venv "$TOOLS/chatterbox-venv" || true
+  if [[ -x "$TOOLS/chatterbox-venv/bin/pip" ]]; then
+   "$TOOLS/chatterbox-venv/bin/pip" install -q --upgrade pip || true
+   if "$TOOLS/chatterbox-venv/bin/pip" install -q chatterbox-tts; then TTS_ENGINE=chatterbox; CHATTERBOX_PY="$TOOLS/chatterbox-venv/bin/python"; fi
+  fi
  fi
 fi
 [[ "$TTS_ENGINE" == chatterbox ]] || echo "[setup] Chatterbox unavailable; espeak-ng remains an explicit emergency fallback."
@@ -98,10 +107,12 @@ fi
 RHUBARB="$TOOLS/rhubarb/rhubarb"
 if [[ ! -x "$RHUBARB" ]]; then
  mkdir -p "$TOOLS/rhubarb"; wget -q -O "$TOOLS/rhubarb.zip" https://github.com/DanielSWolf/rhubarb-lip-sync/releases/download/v1.13.0/Rhubarb-Lip-Sync-1.13.0-Linux.zip || true
- [[ -s "$TOOLS/rhubarb.zip" ]] && unzip -q -o "$TOOLS/rhubarb.zip" -d "$TOOLS/rhubarb" || true
- RHUBARB="$(find "$TOOLS/rhubarb" -type f -name rhubarb -print -quit || true)"; [[ -n "$RHUBARB" ]] && chmod +x "$RHUBARB"
+ if [[ -s "$TOOLS/rhubarb.zip" ]]; then unzip -q -o "$TOOLS/rhubarb.zip" -d "$TOOLS/rhubarb" || true; fi
+ RHUBARB="$(find "$TOOLS/rhubarb" -type f -name rhubarb -print | first || true)"
+ if [[ -n "$RHUBARB" ]]; then chmod +x "$RHUBARB"; fi
 fi
 RHUBARB_DIR="$(dirname "${RHUBARB:-$TOOLS/rhubarb/rhubarb}")"
+echo "[setup] Rhubarb: ${RHUBARB:-missing}"
 
 cat > "$ROOT/.env.colab" <<EOF
 export MINVIDCRT_ROOT="$ROOT"
@@ -123,7 +134,7 @@ echo " MinVidCRT installation complete"
 echo " GPU       : $GPU"
 echo " Luanti    : $LUANTI_VERSION"
 echo " VoxeLibre : $VOXELIBRE_VERSION"
-echo " Blender   : $($TOOLS/blender/blender --version | head -1)"
+echo " Blender   : $BLENDER_LINE"
 echo " EGL JSON  : /usr/share/glvnd/egl_vendor.d/10_nvidia.json"
 echo " Voices    : $TTS_ENGINE (default seed 42)"
 echo "====================================================="
