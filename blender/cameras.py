@@ -1,11 +1,35 @@
-"""Front-stage camera with correct Blender Z-up coordinates and safe framing."""
-import bpy,math
+"""Deterministic front-stage camera that frames the entire block scene."""
+import bpy
 from mathutils import Vector
 
-def setup_camera(story,scene,rcfg):
- fmt=story.get('meta',{}).get('format',{});vertical=fmt.get('orientation','vertical')=='vertical'
- data=bpy.data.cameras.new('MainCam');data.lens=52 if vertical else 45;data.dof.use_dof=False
- cam=bpy.data.objects.new('MainCam',data);scene.collection.objects.link(cam);cam.location=(0,7.0,2.8 if vertical else 2.5)
- target=Vector((0,0,1.35));cam.rotation_euler=(target-Vector(cam.location)).to_track_quat('-Z','Y').to_euler();scene.camera=cam
- scene.frame_set(1);cam.keyframe_insert('location');scene.frame_set(scene.frame_end);cam.location.y-=.5;cam.keyframe_insert('location')
- return cam
+
+def _look_at(obj, point):
+    obj.rotation_euler = (Vector(point) - obj.location).to_track_quat('-Z', 'Y').to_euler()
+
+
+def setup_camera(story, scene, rcfg, actors=None):
+    fmt = story.get('meta', {}).get('format', {})
+    vertical = fmt.get('orientation', 'vertical') == 'vertical'
+    data = bpy.data.cameras.new('MainCam')
+    data.lens = 46 if vertical else 50
+    data.sensor_fit = 'HORIZONTAL'
+    data.dof.use_dof = False
+    data.clip_start = 0.05
+    data.clip_end = 300
+    cam = bpy.data.objects.new('MainCam', data)
+    scene.collection.objects.link(cam)
+    # Actor faces point toward -Y, therefore the camera must be on -Y.
+    cam.location = (0.0, -10.5 if vertical else -11.8, 3.25)
+    target = (0.0, 0.25, 2.0)
+    _look_at(cam, target)
+    scene.camera = cam
+    # Very small push-in. Recalculate rotation at both ends to keep the cast centred.
+    scene.frame_set(1)
+    cam.keyframe_insert('location', frame=1)
+    cam.keyframe_insert('rotation_euler', frame=1)
+    cam.location.y += 0.55
+    _look_at(cam, target)
+    cam.keyframe_insert('location', frame=scene.frame_end)
+    cam.keyframe_insert('rotation_euler', frame=scene.frame_end)
+    print(f'[voxelstory] camera={tuple(round(v,2) for v in cam.location)} target={target} vertical={vertical}')
+    return cam
