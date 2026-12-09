@@ -1,5 +1,5 @@
 """Blender entry point. Imports Luanti stage/motion or builds a safe fallback."""
-import sys,json,argparse,pathlib
+import sys,json,argparse,pathlib,os
 
 def args():
  v=sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else []
@@ -24,16 +24,23 @@ if a.luanti_stage and pathlib.Path(a.luanti_stage).exists():
  print('[voxelstory] mode=luanti stage+motion')
 else:
  from build_world import build_stage,build_ground,build_tree
- build_stage();build_ground()
+ build_stage();build_ground(radius=6)
  for x,y in [(-5,-5),(5,-5),(-6,4),(6,4)]:build_tree(x,y)
  print('[voxelstory] mode=procedural fallback')
 world=bpy.data.worlds.new('BlockSky');world.use_nodes=True;scene.world=world;world.node_tree.nodes['Background'].inputs['Color'].default_value=mc._PALETTE['sky_top'];world.node_tree.nodes['Background'].inputs['Strength'].default_value=.8
-add_lights(scene);setup_camera(story,scene,cfg);setup_compositor(scene,cfg)
-# Use absolute timeline frames, not scene-local event times.
+add_lights(scene);setup_camera(story,scene,cfg)
+if os.getenv('MINVIDCRT_DISABLE_COMPOSITOR','0')!='1': setup_compositor(scene,cfg)
+else: print('[voxelstory] compositor disabled by MINVIDCRT_DISABLE_COMPOSITOR=1')
+# Use absolute timeline frames. Skip events outside the rendered frame range; otherwise preview still compiles heavy smoke/explosion shaders.
 for ev in timeline.get('events',[]):
  if ev.get('type')=='tnt_explosion':
+  fr=max(1,int(ev.get('frame',1)))
+  if fr>scene.frame_end:
+   print(f'[voxelstory] skipping offscreen event {ev.get("type")} at frame {fr} > render_end {scene.frame_end}')
+   continue
   from effects import explosion,add_smoke_volume
-  tnt=actors.get('tnt');pos=tuple(tnt.location) if tnt else (0,-.8,1.5);fr=max(1,int(ev.get('frame',1)))
-  explosion(pos,fr);add_smoke_volume(pos,fr+2)
+  tnt=actors.get('tnt');pos=tuple(tnt.location) if tnt else (0,-.8,1.5)
+  explosion(pos,fr)
+  if os.getenv('MINVIDCRT_ENABLE_SMOKE','0')=='1' and fr+2<=scene.frame_end: add_smoke_volume(pos,fr+2)
 if a.save_blend:bpy.ops.wm.save_as_mainfile(filepath=a.save_blend)
 pathlib.Path(a.output).parent.mkdir(parents=True,exist_ok=True);scene.render.filepath=a.output;scene.render.image_settings.file_format='FFMPEG';scene.render.ffmpeg.format='MPEG4';scene.render.ffmpeg.codec='H264';scene.render.ffmpeg.constant_rate_factor='MEDIUM';bpy.ops.render.render(animation=True)

@@ -74,8 +74,9 @@ fi
 MESHPORT="$TOOLS/meshport"
 if [[ ! -d "$MESHPORT/.git" ]]; then git clone -q --depth 1 https://github.com/random-geek/meshport.git "$MESHPORT" || echo "[setup] meshport clone failed (optional)"; else git -C "$MESHPORT" pull --ff-only -q || true; fi
 
-# Blender LTS.
-BLENDER_VERSION="${BLENDER_VERSION:-4.5.1}"; SERIES="${BLENDER_VERSION%.*}"
+# Blender version: 4.2.3 is the proven Colab/T4/EGL baseline from the user's test.
+# It avoids 4.5 Eevee/Vulkan changes that can crash a headless Colab runtime.
+BLENDER_VERSION="${BLENDER_VERSION:-4.2.3}"; SERIES="${BLENDER_VERSION%.*}"
 BDIR="$TOOLS/blender-$BLENDER_VERSION-linux-x64"
 if [[ ! -x "$BDIR/blender" ]]; then
  echo "[setup] downloading Blender $BLENDER_VERSION"

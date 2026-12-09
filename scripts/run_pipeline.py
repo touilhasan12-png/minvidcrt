@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """MinVid factory: English JSON -> Luanti staging -> Blender T4 render -> MP4."""
 from __future__ import annotations
-import argparse,json,os,re,shutil,subprocess,sys,time
+import argparse,json,os,re,shutil,signal,subprocess,sys,time
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]; sys.path.insert(0,str(ROOT))
 from engine.config import load_config
@@ -17,11 +17,20 @@ MARKERS=('egl_bad_match','egl error','llvmpipe','softpipe','swrast','mesa')
 FRAME=re.compile(r'Fra:(\d+).*?Time:([0-9:.]+)',re.I)
 
 def dump(p,o): p=Path(p);p.parent.mkdir(parents=True,exist_ok=True);p.write_text(json.dumps(o,indent=2),encoding='utf-8')
+def mem_available_mb():
+    try:
+        for line in Path('/proc/meminfo').read_text().splitlines():
+            if line.startswith('MemAvailable:'):
+                return int(line.split()[1])//1024
+    except Exception:
+        pass
+    return 999999
 def gpu_guard():
  if not shutil.which('nvidia-smi'): raise RuntimeError('فعّل GPU من Runtime > Change runtime type > T4 GPU')
  name=subprocess.check_output(['nvidia-smi','--query-gpu=name','--format=csv,noheader'],text=True).strip()
  if 'T4' not in name.upper(): raise RuntimeError(f'Tesla T4 إجباري؛ الموجود: {name}')
  print('[gpu]',name)
+ print('[ram] available_mb',mem_available_mb())
 def blender_bin(v=None):
  for x in (v,os.getenv('BLENDER_BIN'),str(ROOT/'.tools/blender/blender'),shutil.which('blender')):
   if x and Path(x).exists(): return str(Path(x).resolve())
@@ -30,20 +39,33 @@ def env_gpu():
  e=os.environ.copy();e['__EGL_VENDOR_LIBRARY_FILENAMES']=str(EGL);e['__GLX_VENDOR_LIBRARY_NAME']='nvidia';e['LIBGL_ALWAYS_SOFTWARE']='0';e.pop('DISPLAY',None);return e
 def sec(v):
  p=[float(x) for x in v.split(':')];return p[-1]+(p[-2]*60 if len(p)>1 else 0)+(p[-3]*3600 if len(p)>2 else 0)
-def run_render(cmd,silent,eevee):
- silent.unlink(missing_ok=True); start=time.time(); bad=''; proc=subprocess.Popen(cmd,cwd=ROOT,env=env_gpu(),stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1)
+def stop_proc(proc):
+    try:
+        proc.send_signal(signal.SIGTERM); proc.wait(timeout=5)
+    except Exception:
+        try: proc.kill()
+        except Exception: pass
+
+def run_render(cmd,silent,eevee,ram_floor_mb=900):
+ silent.unlink(missing_ok=True); start=time.time(); bad=''; last_mem_log=0
+ proc=subprocess.Popen(cmd,cwd=ROOT,env=env_gpu(),stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1)
  assert proc.stdout is not None
  for line in proc.stdout:
   print(line,end='',flush=True); low=line.lower()
+  now=time.time()
+  if now-last_mem_log>10:
+   avail=mem_available_mb(); print(f'[ram] available_mb={avail}',flush=True); last_mem_log=now
+   if avail<ram_floor_mb:
+    bad=f'RAM guard killed Blender before Colab reset (MemAvailable={avail} MB)'; stop_proc(proc); break
   marker=next((m for m in MARKERS if m in low),None)
   if marker: bad=f'software marker {marker}'
   m=FRAME.search(line)
   if eevee and m and int(m.group(1))>=2 and sec(m.group(2))>5: bad=f'frame {m.group(1)} took {sec(m.group(2)):.2f}s'
-  if bad: proc.kill();break
+  if bad: stop_proc(proc);break
  proc.wait(); return proc.returncode,(silent if silent.exists() and silent.stat().st_size else None),time.time()-start,bad
 
 def main():
- p=argparse.ArgumentParser();p.add_argument('--script',required=True);p.add_argument('--config',default='config.yaml');p.add_argument('--output',default='outputs/final/final_video.mp4');p.add_argument('--profile',choices=['eevee_fast','eevee_cinematic','cycles_optix','cycles_quality'],default='eevee_cinematic');p.add_argument('--orientation',choices=['vertical','horizontal','square']);p.add_argument('--width',type=int);p.add_argument('--height',type=int);p.add_argument('--fps',type=int);p.add_argument('--preview',action='store_true');p.add_argument('--preview-seconds',type=float,default=3);p.add_argument('--skip-luanti',action='store_true');p.add_argument('--skip-audio',action='store_true');p.add_argument('--blender');p.add_argument('--save-blend');a=p.parse_args()
+ p=argparse.ArgumentParser();p.add_argument('--script',required=True);p.add_argument('--config',default='config.yaml');p.add_argument('--output',default='outputs/final/final_video.mp4');p.add_argument('--profile',choices=['eevee_fast','eevee_cinematic','cycles_optix','cycles_quality'],default='eevee_cinematic');p.add_argument('--orientation',choices=['vertical','horizontal','square']);p.add_argument('--width',type=int);p.add_argument('--height',type=int);p.add_argument('--fps',type=int);p.add_argument('--preview',action='store_true');p.add_argument('--preview-seconds',type=float,default=6);p.add_argument('--skip-luanti',action='store_true');p.add_argument('--skip-audio',action='store_true');p.add_argument('--strict-eevee',action='store_true',help='Do not fall back to Cycles; fail loudly if Eevee is not on GPU.');p.add_argument('--ram-floor-mb',type=int,default=900);p.add_argument('--blender');p.add_argument('--save-blend');a=p.parse_args()
  gpu_guard(); cfg=load_config(a.config,a.profile)
  if str(cfg['render'].get('engine','')).upper().startswith('BLENDER_EEVEE') and not EGL.exists(): raise RuntimeError('10_nvidia.json missing; rerun install cell')
  overrides={k:v for k,v in {'orientation':a.orientation,'width':a.width,'height':a.height,'fps':a.fps}.items() if v is not None}
@@ -70,10 +92,12 @@ def main():
   if a.save_blend:c+=['--save-blend',a.save_blend]
   return c
  eevee=str(cfg['render'].get('engine','')).upper().startswith('BLENDER_EEVEE');print(f"[render] profile={a.profile} engine={cfg['render']['engine']}")
- rc,file,elapsed,bad=run_render(command(),silent,eevee)
+ rc,file,elapsed,bad=run_render(command(),silent,eevee,a.ram_floor_mb)
  if (rc or not file or bad) and eevee:
+  if a.strict_eevee:
+   raise RuntimeError(f'Eevee failed or was not on T4 GPU: {bad or rc}. Cycles fallback disabled by --strict-eevee')
   print(f'[render] Eevee rejected ({bad or rc}); retry Cycles OptiX + GPU OIDN')
-  cfg=load_config(a.config,'cycles_optix');dump(rcfg,cfg);rc,file,elapsed,bad=run_render(command(),silent,False)
+  cfg=load_config(a.config,'cycles_optix');dump(rcfg,cfg);rc,file,elapsed,bad=run_render(command(),silent,False,a.ram_floor_mb)
  if rc or not file: raise RuntimeError(f'Blender failed; exit={rc}, reason={bad}')
  final=assemble(silent,manifest,srt,a.output,story['subtitles']['enabled']);expected=a.preview_seconds if a.preview else timeline['total_seconds'];fmt=story['meta']['format']
  acc=[sys.executable,str(ROOT/'scripts/acceptance.py'),'--video',str(final),'--seconds',str(expected),'--width',str(fmt['width']),'--height',str(fmt['height']),'--report',str(out/'acceptance/report.json')]
