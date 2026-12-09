@@ -1,18 +1,26 @@
 """Import real VoxeLibre B3D meshes and textures, then animate their root in Blender.
 
-The GreenXenith add-on is loaded as an external GPL-2.0 integration. Its
-animation importer is intentionally not relied on; MinVidCRT authors root
-motion itself. If import fails, callers may use the procedural fallback.
+The GreenXenith io_scene_b3d add-on (GPL-2.0) is loaded programmatically as an
+external integration. Its animation importer is NOT relied on: MinVidCRT authors
+all motion on the actor root itself (see choreography.py).
+
+Hierarchy created per actor:
+    root (empty)      <- the only thing animated: location / rotation
+      model (empty)   <- scale + 180 deg yaw so the face looks at the camera (-Y)
+        imported B3D objects
 """
 from __future__ import annotations
-import json, math, os, pathlib, sys, traceback
+import math, os, pathlib, sys
 import bpy
 from mathutils import Vector
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 TOOLS = ROOT / ".tools"
-ADDON_PARENT = TOOLS / "blender-addons"
-VOX = pathlib.Path(os.environ.get("VOXELIBRE_PATH", pathlib.Path.home()/".luanti/games/voxelibre"))
+ADDON_PARENT = pathlib.Path(os.environ.get("B3D_ADDON_PATH", TOOLS / "blender-addons"))
+VOX = pathlib.Path(os.environ.get("VOXELIBRE_PATH", pathlib.Path.home() / ".luanti/games/voxelibre"))
+# Luanti models face +Z, which becomes +Y after the importer's axis flip.
+# The camera sits on -Y, so the model is turned 180 degrees. Override for testing.
+FACING_YAW_DEG = float(os.environ.get("MINVIDCRT_B3D_YAW", "180"))
 
 ASSETS = {
     "villager": {
@@ -28,9 +36,12 @@ ASSETS = {
 }
 
 
-def _find(name: str) -> pathlib.Path | None:
-    hits = list(VOX.rglob(name)) if VOX.exists() else []
-    return hits[0] if hits else None
+def _find(name: str):
+    if not VOX.exists():
+        return None
+    for hit in VOX.rglob(name):
+        return hit
+    return None
 
 
 def _register_addon():
@@ -40,10 +51,8 @@ def _register_addon():
     try:
         io_scene_b3d.register()
     except Exception as exc:
-        if "already registered" not in str(exc).lower():
-            # Blender may retain operator registration after script reload.
-            if not hasattr(bpy.ops.import_scene, "b3d"):
-                raise
+        if not hasattr(bpy.ops.import_scene, "b3d"):
+            raise RuntimeError(f"io_scene_b3d could not be registered: {exc}")
     return io_scene_b3d
 
 
@@ -51,100 +60,112 @@ def _pixel_material(name: str, texture: pathlib.Path):
     key = "VL_" + name
     mat = bpy.data.materials.get(key) or bpy.data.materials.new(key)
     mat.use_nodes = True
-    nodes = mat.node_tree.nodes
-    links = mat.node_tree.links
+    nodes, links = mat.node_tree.nodes, mat.node_tree.links
     nodes.clear()
     out = nodes.new("ShaderNodeOutputMaterial")
     bsdf = nodes.new("ShaderNodeBsdfPrincipled")
     tex = nodes.new("ShaderNodeTexImage")
-    image = bpy.data.images.get(texture.name) or bpy.data.images.load(str(texture), check_existing=True)
-    tex.image = image
-    tex.interpolation = "Closest"
-    tex.extension = "REPEAT"
+    tex.image = bpy.data.images.load(str(texture), check_existing=True)
+    tex.interpolation = "Closest"  # hard pixels, no blur
+    tex.extension = "CLIP"
     links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
-    if "Alpha" in tex.outputs and "Alpha" in bsdf.inputs:
-        links.new(tex.outputs["Alpha"], bsdf.inputs["Alpha"])
+    links.new(tex.outputs["Alpha"], bsdf.inputs["Alpha"])
     bsdf.inputs["Roughness"].default_value = .92
-    try: bsdf.inputs["Specular IOR Level"].default_value = .04
-    except Exception: pass
+    try:
+        bsdf.inputs["Specular IOR Level"].default_value = .04
+    except Exception:
+        pass
     links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
-    try: mat.surface_render_method = "DITHERED"
-    except Exception: pass
+    try:
+        mat.surface_render_method = "DITHERED"
+    except Exception:
+        pass
+    try:
+        mat.blend_method = "CLIP"
+    except Exception:
+        pass
     return mat
 
 
 def _bounds(objects):
-    points=[]
+    pts = []
     for obj in objects:
         if obj.type == "MESH":
-            points.extend(obj.matrix_world @ Vector(c) for c in obj.bound_box)
-    if not points: return None
-    lo=Vector((min(p.x for p in points),min(p.y for p in points),min(p.z for p in points)))
-    hi=Vector((max(p.x for p in points),max(p.y for p in points),max(p.z for p in points)))
-    return lo,hi
+            pts.extend(obj.matrix_world @ Vector(c) for c in obj.bound_box)
+    if not pts:
+        return None
+    lo = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
+    hi = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
+    return lo, hi
 
 
-def import_actor(kind: str, actor_id: str, location=(0,0,0)):
+def import_actor(kind: str, actor_id: str, location=(0, 0, 0)):
     kind = "chicken" if "chicken" in kind.lower() else "villager"
-    spec=ASSETS[kind]
-    model=_find(spec["model"])
-    texture=next((_find(n) for n in spec["textures"] if _find(n)),None)
+    spec = ASSETS[kind]
+    model = _find(spec["model"])
+    texture = next((t for t in (_find(n) for n in spec["textures"]) if t), None)
     if not model or not texture:
         raise FileNotFoundError(f"VoxeLibre asset missing: model={model}, texture={texture}, root={VOX}")
     _register_addon()
-    before=set(bpy.data.objects)
-    bpy.ops.import_scene.b3d(filepath=str(model), use_image_search=True, use_apply_transform=True)
-    imported=[o for o in bpy.data.objects if o not in before]
-    meshes=[o for o in imported if o.type=="MESH"]
+    before = set(bpy.data.objects)
+    try:
+        bpy.ops.import_scene.b3d(filepath=str(model), use_image_search=True, use_apply_transform=True)
+    except Exception as exc:
+        # The old importer sometimes fails in its armature step after the meshes
+        # already exist. Keep the meshes: their motion is authored here anyway.
+        print(f"[voxelstory] b3d importer raised {type(exc).__name__}: {exc} (checking for partial import)")
+    imported = [o for o in bpy.data.objects if o not in before]
+    meshes = [o for o in imported if o.type == "MESH"]
     if not meshes:
         raise RuntimeError(f"B3D imported no mesh: {model}")
-    root=bpy.data.objects.new(actor_id,None)
+
+    root = bpy.data.objects.new(actor_id, None)
+    model_node = bpy.data.objects.new(actor_id + "_model", None)
     bpy.context.scene.collection.objects.link(root)
-    # Preserve importer hierarchy. Only top-level imported objects become root children.
-    imported_set=set(imported)
+    bpy.context.scene.collection.objects.link(model_node)
+    model_node.parent = root
+    model_node.rotation_euler[2] = math.radians(FACING_YAW_DEG)
+    imported_set = set(imported)
     for obj in imported:
         if obj.parent not in imported_set:
-            obj.parent=root
-    mat=_pixel_material(kind,texture)
+            obj.parent = model_node
+    mat = _pixel_material(kind, texture)
     for obj in meshes:
-        obj.name=f"{actor_id}_{obj.name}"
-        obj.data.materials.clear();obj.data.materials.append(mat)
-        for poly in obj.data.polygons: poly.material_index=0
+        obj.name = f"{actor_id}_{obj.name}"
+        obj.data.materials.clear()
+        obj.data.materials.append(mat)
+        for poly in obj.data.polygons:
+            poly.material_index = 0
     bpy.context.view_layer.update()
-    bounds=_bounds(meshes)
-    if not bounds: raise RuntimeError("Imported B3D has no measurable bounds")
-    lo,hi=bounds;height=max(.001,hi.z-lo.z)
-    scale=spec["height"]/height
-    root.scale=(scale,scale,scale)
+
+    bounds = _bounds(meshes)
+    if not bounds:
+        raise RuntimeError("Imported B3D has no measurable bounds")
+    lo, hi = bounds
+    scale = spec["height"] / max(.001, hi.z - lo.z)
+    model_node.scale = (scale, scale, scale)
     bpy.context.view_layer.update()
-    lo2,hi2=_bounds(meshes)
-    # Put feet at root Z=0 and centre horizontally.
-    centre=(lo2+hi2)*.5
-    for obj in list(root.children):
-        obj.location.x-=centre.x
-        obj.location.y-=centre.y
-        obj.location.z-=lo2.z
-    root.location=location
-    root["asset_source"]="VoxeLibre"
-    root["asset_model"]=spec["model"]
-    root["asset_texture"]=texture.name
-    root["motion_source"]="Blender root keyframes"
-    print(f"[voxelstory] REAL VOXELIBRE actor={actor_id} model={model.name} texture={texture.name} meshes={len(meshes)}")
+    lo2, hi2 = _bounds(meshes)
+    centre = (lo2 + hi2) * .5
+    # Feet on root Z=0, centred on root X/Y (compensate in world space).
+    model_node.location = (-centre.x, -centre.y, -lo2.z)
+    root.location = location
+    root["asset_source"] = "VoxeLibre"
+    root["asset_model"] = spec["model"]
+    root["asset_texture"] = texture.name
+    root["asset_height"] = spec["height"]
+    print(f"[voxelstory] REAL VOXELIBRE actor={actor_id} model={model.name} texture={texture.name} meshes={len(meshes)} yaw={FACING_YAW_DEG}")
     return root
 
 
-def animate_walk(root, start, end, fps=24, distance=.35):
-    base=root.location.copy()
-    root.keyframe_insert("location",frame=start)
-    root.location.y+=distance
-    root.keyframe_insert("location",frame=end)
-    # Block-world bob, authored independently of B3D animation.
-    for frame in range(start,min(end,start+fps*2)+1,max(2,fps//4)):
-        root.location.z=base.z + (.055 if (frame//max(1,fps//4))%2 else 0)
-        root.keyframe_insert("location",frame=frame)
-    root.location.z=base.z
-
-
 def report_actor(root):
-    meshes=[o for o in root.children_recursive if o.type=="MESH"]
-    return {"id":root.name,"source":root.get("asset_source","fallback"),"model":root.get("asset_model",""),"texture":root.get("asset_texture",""),"meshes":len(meshes),"uv_meshes":sum(bool(o.data.uv_layers) for o in meshes),"materials":sum(len(o.data.materials) for o in meshes)}
+    meshes = [o for o in root.children_recursive if o.type == "MESH"]
+    return {
+        "id": root.name,
+        "source": root.get("asset_source", "fallback"),
+        "model": root.get("asset_model", ""),
+        "texture": root.get("asset_texture", ""),
+        "meshes": len(meshes),
+        "uv_meshes": sum(bool(o.data.uv_layers) for o in meshes),
+        "materials": sum(len(o.data.materials) for o in meshes),
+    }
