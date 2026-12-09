@@ -1,9 +1,16 @@
-"""Procedural Minecraft-like fallback world using Blender Z as height."""
+"""Procedural block-world fallback using linked meshes to minimize RAM and shader work."""
 import bpy, random
 import minecraft_materials as mc
+_MESHES={}
 
 def cube(x,y,z,size=1.0,name="block",mat="stone"):
-    bpy.ops.mesh.primitive_cube_add(size=size,location=(x+size/2,y+size/2,z+size/2)); o=bpy.context.object; o.name=name; mc.apply(o,mat); return o
+    key=(float(size),mat)
+    mesh=_MESHES.get(key)
+    if mesh is None:
+        bpy.ops.mesh.primitive_cube_add(size=size,location=(0,0,0))
+        proto=bpy.context.object; mesh=proto.data; mesh.name=f"cube_{mat}_{size:g}"; mc.apply(proto,mat)
+        bpy.data.objects.remove(proto,do_unlink=True); _MESHES[key]=mesh
+    o=bpy.data.objects.new(name,mesh);bpy.context.scene.collection.objects.link(o);o.location=(x+size/2,y+size/2,z+size/2);return o
 
 def build_stage():
     out=[]
@@ -13,7 +20,7 @@ def build_stage():
       for z in range(1,4): out.append(cube(x,-3,z,mat="wood_planks"))
     return out
 
-def build_ground(radius=8):
+def build_ground(radius=6):
     r=random.Random(42); out=[]
     for x in range(-radius,radius):
       for y in range(-radius,radius):
@@ -23,7 +30,8 @@ def build_ground(radius=8):
 def build_tree(x,y):
     out=[]
     for z in range(0,5): out.append(cube(x,y,z,mat="wood_log"))
-    for dx in range(-2,3):
-      for dy in range(-2,3):
+    # Compact Minecraft-like canopy. Linked meshes keep memory low.
+    for dx in range(-1,2):
+      for dy in range(-1,2):
        for z in range(3,6): out.append(cube(x+dx,y+dy,z,mat="leaves"))
     return out

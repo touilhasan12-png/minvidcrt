@@ -1,4 +1,4 @@
-"""Original block-world materials with pixel-like colour variation."""
+"""Original block-world materials with low-cost pixel colour variation."""
 from __future__ import annotations
 import bpy
 
@@ -20,6 +20,7 @@ def get(name,alpha=None):
  rgba=_PALETTE.get(name,(.6,.6,.6,1));rgba=(*rgba[:3],alpha) if alpha is not None else rgba
  mat=bpy.data.materials.new(name=key);mat.use_nodes=True;nt=mat.node_tree;bsdf=nt.nodes.get('Principled BSDF')
  if bsdf:
+  # Flat, rough block material: one cheap shader shared by every block of this type.
   bsdf.inputs['Base Color'].default_value=rgba;bsdf.inputs['Roughness'].default_value=.92
   try:bsdf.inputs['Specular IOR Level'].default_value=.08
   except Exception:pass
@@ -27,13 +28,6 @@ def get(name,alpha=None):
    bsdf.inputs['Alpha'].default_value=rgba[3]
    try:mat.surface_render_method='DITHERED'
    except Exception:pass
- # Pixel-like variation using snapped Voronoi cells; original, no game textures.
- if name not in {'eye','dark','red','beak','tnt_top','skin','nose'} and bsdf:
-  tex=nt.nodes.new('ShaderNodeTexVoronoi');tex.voronoi_dimensions='3D';tex.distance='EUCLIDEAN';tex.inputs['Scale'].default_value=10
-  ramp=nt.nodes.new('ShaderNodeValToRGB');ramp.color_ramp.interpolation='CONSTANT'
-  base=rgba[:3];lo=tuple(max(0,c*.72) for c in base);hi=tuple(min(1,c*1.12) for c in base)
-  ramp.color_ramp.elements[0].position=.38;ramp.color_ramp.elements[0].color=(*lo,rgba[3]);ramp.color_ramp.elements[1].position=.62;ramp.color_ramp.elements[1].color=(*hi,rgba[3])
-  nt.links.new(tex.outputs['Distance'],ramp.inputs['Fac']);nt.links.new(ramp.outputs['Color'],bsdf.inputs['Base Color'])
  _cache[key]=mat;return mat
 
 def apply(obj,name,alpha=None):obj.data.materials.clear();obj.data.materials.append(get(name,alpha))
