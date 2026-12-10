@@ -1,59 +1,99 @@
-"""Readable, energetic root animation for VoxeLibre actors.
-Motion is deliberately exaggerated because imported B3D skeletal clips are unreliable.
+"""Readable full-body choreography for imported VoxeLibre actors.
+Root motion always works; when B3D armature bones are available, limbs also swing.
 """
+from __future__ import annotations
 import math
+import bpy
+from mathutils import Vector
 
-def key(o,f,loc=None,rot=None,scale=None,interp='BEZIER'):
-    if loc is not None:o.location=loc;o.keyframe_insert('location',frame=f)
-    if rot is not None:o.rotation_euler=rot;o.keyframe_insert('rotation_euler',frame=f)
-    if scale is not None:o.scale=scale;o.keyframe_insert('scale',frame=f)
-    ad=o.animation_data
-    if ad and ad.action and hasattr(ad.action,'fcurves'):
-        for fc in ad.action.fcurves:
-            for p in fc.keyframe_points:p.interpolation=interp
+def _key(obj, frame, loc=None, rot=None, scale=None, interp='BEZIER'):
+    if loc is not None: obj.location=loc; obj.keyframe_insert('location',frame=frame)
+    if rot is not None: obj.rotation_euler=rot; obj.keyframe_insert('rotation_euler',frame=frame)
+    if scale is not None: obj.scale=scale; obj.keyframe_insert('scale',frame=frame)
 
-def walk(o,start,end,a,b,fps,bob=.09,steps=6):
-    ax,ay,az=a; bx,by,bz=b
-    yaw=math.atan2(by-ay,bx-ax)-math.pi/2
-    key(o,start,a,(0,0,yaw),'BEZIER')
-    for i in range(1,steps*2):
-        t=i/(steps*2); f=round(start+(end-start)*t); z=az+(bob if i%2 else 0)
-        sway=math.radians(4 if i%2 else -4)
-        key(o,f,(ax+(bx-ax)*t,ay+(by-ay)*t,z),(0,0,yaw+sway),'BEZIER')
-    key(o,end,b,(0,0,yaw),'BEZIER')
+def _root_base(obj): return Vector(obj.location)
 
-def look(o,f,yaw,tilt=0):key(o,f,tuple(o.location),(tilt,0,yaw))
+def _armatures(root):
+    return [o for o in root.children_recursive if o.type=='ARMATURE']
 
-def animate_story(actors,timeline,fps,end):
-    v=next((x for k,x in actors.items() if 'villager' in k.lower()),None)
-    c=next((x for k,x in actors.items() if 'chicken' in k.lower()),None)
-    t=next((x for k,x in actors.items() if 'tnt' in k.lower()),None)
+def _bone_groups(root):
+    groups={'left_leg':[],'right_leg':[],'left_arm':[],'right_arm':[],'head':[]}
+    for arm in _armatures(root):
+        arm.animation_data_clear()
+        for b in arm.pose.bones:
+            n=b.name.lower().replace('.','_').replace('-','_')
+            if any(k in n for k in ('head','neck')): groups['head'].append(b)
+            elif any(k in n for k in ('leg','foot')):
+                groups['left_leg' if any(k in n for k in ('left','_l',' l')) else 'right_leg'].append(b)
+            elif any(k in n for k in ('arm','hand')):
+                groups['left_arm' if any(k in n for k in ('left','_l',' l')) else 'right_arm'].append(b)
+    return groups
+
+def _pose(bones, frame, angle):
+    for b in bones:
+        b.rotation_mode='XYZ'; b.rotation_euler[0]=angle; b.keyframe_insert('rotation_euler',frame=frame)
+
+def _walk_cycle(root,start,end,start_pos,end_pos,fps,steps=4):
+    """Large visible translation, footstep bob, body lean and opposite limb swing."""
+    bones=_bone_groups(root); span=max(1,end-start)
+    for i in range(steps*2+1):
+        t=i/(steps*2); fr=round(start+span*t); phase=-1 if i%2 else 1
+        p=Vector(start_pos).lerp(Vector(end_pos),t); p.z += .055 if i%2 else 0
+        _key(root,fr,loc=p,rot=(math.radians(2*phase),0,0))
+        swing=math.radians(27)*phase
+        _pose(bones['left_leg'],fr,swing); _pose(bones['right_leg'],fr,-swing)
+        _pose(bones['left_arm'],fr,-swing*.8); _pose(bones['right_arm'],fr,swing*.8)
+    _key(root,end,loc=end_pos,rot=(0,0,0))
+    return sum(len(v) for v in bones.values())
+
+def _gesture(root,start,fps):
+    bones=_bone_groups(root)
+    for off,ang in [(0,0),(5,-48),(13,-18),(21,-52),(30,0)]:
+        _pose(bones['right_arm'],start+off,math.radians(ang))
+    for off,ang in [(0,0),(10,8),(20,-8),(30,0)]:
+        for b in bones['head']:
+            b.rotation_mode='XYZ'; b.rotation_euler[2]=math.radians(ang); b.keyframe_insert('rotation_euler',frame=start+off)
+
+def _chicken_peck(root,start,end):
+    bones=_bone_groups(root); base=_root_base(root); step=8
+    for i,fr in enumerate(range(start,end+1,step)):
+        _key(root,fr,loc=(base.x+(.10 if i%2 else 0),base.y,base.z+(.10 if i%2 else 0)),rot=(math.radians(15 if i%2 else 0),0,math.radians(-8 if i%2 else 8)))
+        for b in bones['head']:
+            b.rotation_mode='XYZ'; b.rotation_euler[0]=math.radians(28 if i%2 else -6); b.keyframe_insert('rotation_euler',frame=fr)
+
+def animate_story(actors,timeline,fps,end,story=None):
+    villager=next((v for k,v in actors.items() if 'villager' in k.lower()),None)
+    chicken=next((v for k,v in actors.items() if 'chicken' in k.lower()),None)
+    tnt=next((v for k,v in actors.items() if 'tnt' in k.lower()),None)
     events=timeline.get('events',[])
-    expl=next((int(e['frame']) for e in events if e.get('type')=='tnt_explosion'),round(8.2*fps))
-    land=next((int(e['frame']) for e in events if e.get('type')=='chicken_fall_on_head'),round(9.2*fps))
-    # Villager enters from the left, notices the chicken, rushes to TNT, then recoils.
-    if v:
-        walk(v,1,round(2.6*fps),(-4.4,1.0,1.02),(-1.6,.25,1.02),fps,.08,7)
-        key(v,round(3.0*fps),(-1.6,.25,1.02),(0,0,math.radians(-12)))
-        key(v,round(3.35*fps),(-1.6,.25,1.08),(0,0,math.radians(12)))
-        walk(v,round(5.0*fps),round(6.8*fps),(-1.6,.25,1.02),(-.75,-.05,1.02),fps,.07,5)
-        key(v,expl,(-.75,-.05,1.02),(0,0,0))
-        key(v,expl+2,(-1.35,.35,1.18),(math.radians(18),0,math.radians(-18)))
-        key(v,expl+12,(-1.15,.25,1.02),(math.radians(5),0,math.radians(-6)))
-    # Chicken walks across the square, pecks, then accidentally lights TNT and is launched.
-    if c:
-        walk(c,1,round(3.2*fps),(4.5,.55,1.02),(1.55,.05,1.02),fps,.14,9)
-        for n in range(4):
-            f=round((3.35+n*.38)*fps); key(c,f,(1.55,.05,1.02),(math.radians(25),0,0)); key(c,f+4,(1.55,.05,1.13),(0,0,0))
-        walk(c,round(5.0*fps),round(6.3*fps),(1.55,.05,1.02),(.35,-.05,1.02),fps,.12,5)
-        key(c,expl,(.35,-.05,1.02),(0,0,0),(1,1,1))
-        mid=expl+max(5,(land-expl)//2); top=float(v.get('asset_height',2.35))+1.02 if v else 3.37
-        key(c,mid,(-.3,.05,top+2.3),(math.radians(210),0,math.radians(150)))
-        key(c,land,(-1.15,.25,top),(0,0,math.radians(360)),(1.15,1.15,.75))
-        key(c,land+6,(-1.15,.25,top+.05),(0,0,math.radians(360)),(1,1,1))
-    # TNT pulses increasingly fast and disappears on impact.
-    if t:
-        key(t,1,(.15,-.2,1.02),(0,0,0),(1,1,1))
-        for f in range(max(1,expl-round(1.5*fps)),expl,4): key(t,f,tuple(t.location),(0,0,0),(1.12,1.12,1.12) if (f//4)%2 else (1,1,1),'CONSTANT')
-        t.hide_render=False;t.keyframe_insert('hide_render',frame=expl-1);t.hide_render=True;t.keyframe_insert('hide_render',frame=expl)
-    print(f'[voxelstory] cinematic choreography expl={expl} land={land} moving_villager={bool(v)} moving_chicken={bool(c)}')
+    expl=next((int(e['frame']) for e in events if e.get('type')=='tnt_explosion'),int(fps*7.2))
+    land=next((int(e['frame']) for e in events if e.get('type')=='chicken_fall_on_head'),expl+int(fps*1.25))
+    bones=0
+    if villager:
+        final=Vector((-1.15,.15,2.02)); start=Vector((-4.7,1.0,2.02)); villager.location=start
+        bones += _walk_cycle(villager,1,min(int(fps*2.4),expl-35),start,final,fps,5)
+        _gesture(villager,int(fps*2.6),fps)
+        _key(villager,expl,loc=final,rot=(0,0,0)); _key(villager,expl+3,loc=(final.x-.38,final.y+.18,final.z),rot=(math.radians(13),0,math.radians(-9)))
+        _key(villager,expl+14,loc=(final.x-.12,final.y,final.z),rot=(math.radians(3),0,0))
+        _key(villager,land+10,loc=(final.x-.12,final.y,final.z-.09),rot=(0,0,0)); _key(villager,end,loc=(final.x-.12,final.y,final.z),rot=(0,0,0))
+    else: final=Vector((-1.15,.15,2.02))
+    if chicken:
+        c0=Vector((3.7,.65,2.02)); c1=Vector((1.15,.05,2.02)); chicken.location=c0
+        bones += _walk_cycle(chicken,int(fps*.7),int(fps*3.0),c0,c1,fps,6)
+        _chicken_peck(chicken,int(fps*3.1),expl-1)
+        top=final.z+float(villager.get('asset_height',2.35)) if villager else 4.35
+        mid=expl+max(5,(land-expl)//2)
+        _key(chicken,expl,loc=c1,rot=(0,0,0),scale=(1,1,1))
+        _key(chicken,mid,loc=(.25,.10,top+2.1),rot=(math.radians(210),math.radians(20),math.radians(130)))
+        _key(chicken,land-1,loc=(final.x-.12,final.y,top+.28),rot=(math.radians(350),0,math.radians(350)))
+        _key(chicken,land,loc=(final.x-.12,final.y,top),rot=(0,0,0),scale=(1.12,1.12,.75))
+        _key(chicken,land+6,loc=(final.x-.12,final.y,top+.05),scale=(.96,.96,1.08)); _key(chicken,land+12,loc=(final.x-.12,final.y,top),scale=(1,1,1))
+        # proud head turns after landing
+        _key(chicken,end,loc=(final.x-.12,final.y,top),rot=(0,0,math.radians(12)))
+    if tnt:
+        base=Vector((.15,-.15,2.02)); tnt.location=base
+        pulse=max(2,int(fps*.11))
+        for i,fr in enumerate(range(max(1,expl-int(fps*1.4)),expl,pulse)):
+            s=1.14 if i%2 else 1.0; _key(tnt,fr,loc=base,scale=(s,s,s))
+        tnt.hide_render=False; tnt.keyframe_insert('hide_render',frame=max(1,expl-1)); tnt.hide_render=True; tnt.keyframe_insert('hide_render',frame=expl)
+    print(f'[voxelstory] PROFESSIONAL CHOREOGRAPHY walk+gesture+peck+launch+landing expl={expl} land={land} animated_bones={bones}')

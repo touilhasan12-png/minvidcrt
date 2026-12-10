@@ -1,1 +1,23 @@
-{"meta":{"title":"The Chicken That Lit the TNT","language":"en","format":{"orientation":"vertical","width":720,"height":1280,"fps":24,"duration_seconds":13.5}},"characters":[{"id":"villager","name":"Villager","type":"villager","voice":{"type":"old_male","seed":42,"speed":1.04}},{"id":"chicken","name":"Chicken","type":"chicken"}],"world":{"template":"forest_village","time_of_day":"golden_morning","weather":"clear"},"scenes":[{"id":"scene_01","duration":13.5,"location":"busy_village_square","action":"A villager walks into a lively village square to present a TNT safety lesson. A curious chicken crosses the path, pecks the TNT fuse, panics, and launches onto the villager's head when it explodes.","camera":{"shot":"cinematic_sequence","movement":"eight_shot_comedy","focus":"action"},"dialogue":[{"character":"villager","line":"Today, I will prove this TNT is completely safe."},{"character":"villager","line":"Chicken, step away from the fuse."},{"character":"villager","line":"That is not what step away means!"},{"character":"villager","line":"I am never teaching safety again."}],"events":[{"time":8.2,"type":"tnt_explosion","power":2.2},{"time":9.15,"type":"chicken_fall_on_head"}]}],"music":{"mood":"fast light comedy","volume":0.10},"subtitles":{"enabled":true}}
+{
+  "meta": {"title": "The TNT Safety Inspector", "language": "en", "format": {"orientation": "vertical", "width": 720, "height": 1280, "fps": 24, "duration_seconds": 14.0}},
+  "characters": [
+    {"id": "villager", "name": "Safety Inspector", "type": "villager", "voice": {"type": "old_male", "seed": 42}},
+    {"id": "chicken", "name": "Chicken", "type": "chicken"}
+  ],
+  "world": {"template": "voxel_village_square", "time_of_day": "golden_noon", "weather": "clear"},
+  "scenes": [{
+    "id": "village_demo", "duration": 14.0, "location": "village_square",
+    "action": "The inspector walks onto a detailed village square and presents TNT. A curious chicken walks in, pecks near the fuse, gets launched by the blast, and lands safely on his head.",
+    "camera": {"shot": "cinematic_sequence", "movement": "establishing_push_impact_reaction", "focus": "action"},
+    "dialogue": [
+      {"character": "villager", "time": 2.7, "line": "Welcome to my completely safe TNT demonstration."},
+      {"character": "villager", "time": 10.0, "line": "The chicken was not part of the safety plan."}
+    ],
+    "events": [
+      {"time": 7.2, "type": "tnt_explosion", "power": 2.2},
+      {"time": 8.45, "type": "chicken_fall_on_head"}
+    ]
+  }],
+  "music": {"mood": "light voxel comedy", "volume": 0.10},
+  "subtitles": {"enabled": true}
+}
