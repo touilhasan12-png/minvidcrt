@@ -1,0 +1,61 @@
+name: build
+on:
+  push:
+    branches: [main, bbmodel-stdlib-factory]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Build models
+        run: python -m tools.build_all
+      - name: Validate
+        run: python -m tools.validate
+      - name: Stills
+        run: python -m tools.scene_render --stills
+      - name: Frames
+        run: python -m tools.scene_render --frames --width 360 --height 640
+      - name: Encode video
+        run: |
+          ffmpeg -y -framerate 24 -i out/frames/%04d.png -c:v libx264 -pix_fmt yuv420p -crf 18 -movflags +faststart -vf scale=720:1280:flags=neighbor out/scene.mp4
+          ffmpeg -y -i out/scene.mp4 -vf "fps=12,scale=360:640:flags=neighbor" out/scene.gif
+      - name: Preview
+        run: python -m tools.build_preview
+      - name: Java pack
+        run: python -m tools.export_java
+      - name: Pages site
+        run: |
+          mkdir -p site && cp out/scene.mp4 out/scene.gif out/preview.html site/
+          printf '<!doctype html><meta charset=utf-8><title>minvidcrt</title><body style="background:#111;color:#eee;font:14px system-ui;text-align:center"><h1>village</h1><video src="scene.mp4" controls autoplay loop muted style="max-height:80vh"></video><p><a style="color:#6cf" href="preview.html">Open 3D preview</a></p></body>' > site/index.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: minvidcrt-build
+          path: |
+            out/scene.mp4
+            out/scene.gif
+            out/stills
+            out/preview.html
+            out/village
+            out/java_pack
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: site }
+  pages:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

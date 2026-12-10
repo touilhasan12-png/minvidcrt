@@ -1,0 +1,36 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Blockbench Preview</title>
+<style>html,body{margin:0;background:#15171c;color:#e8ecf2;font:13px system-ui}canvas{display:block;width:100vw;height:80vh}
+#bar{display:flex;gap:12px;align-items:center;padding:10px 14px}input[type=range]{flex:1}</style></head><body>
+<canvas id=c></canvas><div id=bar><button id=play>Pause</button><input id=t type=range min=0 max=1000 value=0><span id=fps>--</span></div>
+<script id=model type=application/json>__MODEL_JSON__</script>
+<script>
+const TEX="__TEXTURE_B64__",M=JSON.parse(document.getElementById('model').textContent);
+const cv=document.getElementById('c'),gl=cv.getContext('webgl');
+function rs(){cv.width=cv.clientWidth;cv.height=cv.clientHeight;gl.viewport(0,0,cv.width,cv.height)}addEventListener('resize',rs);rs();
+const vs=`attribute vec3 p;attribute vec3 n;uniform mat4 mvp;varying float l;void main(){l=max(0.25,dot(normalize(n),normalize(vec3(-1.,2.,1.))));gl_Position=mvp*vec4(p,1.);}`;
+const fs=`precision mediump float;varying float l;uniform vec3 col;void main(){gl_FragColor=vec4(col*l,1.);}`;
+function sh(t,s){const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);return o}
+const pr=gl.createProgram();gl.attachShader(pr,sh(gl.VERTEX_SHADER,vs));gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,fs));gl.linkProgram(pr);gl.useProgram(pr);gl.enable(gl.DEPTH_TEST);
+const V=[],N=[];function cube(a,b){const f=[[0,1,2,0,2,3],[5,4,7,5,7,6],[4,0,3,4,3,7],[1,5,6,1,6,2],[3,2,6,3,6,7],[4,5,1,4,1,0]];
+const v=[[a[0],a[1],a[2]],[b[0],a[1],a[2]],[b[0],b[1],a[2]],[a[0],b[1],a[2]],[a[0],a[1],b[2]],[b[0],a[1],b[2]],[b[0],b[1],b[2]],[a[0],b[1],b[2]]];
+const nm=[[0,0,-1],[0,0,1],[-1,0,0],[1,0,0],[0,1,0],[0,-1,0]];f.forEach((q,i)=>q.forEach(k=>{V.push(...v[k]);N.push(...nm[i])}))}
+M.elements.forEach(e=>cube(e.from,e.to));
+function buf(d,loc,s){const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(d),gl.STATIC_DRAW);const a=gl.getAttribLocation(pr,loc);gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,s,gl.FLOAT,false,0,0)}
+buf(V,'p',3);buf(N,'n',3);
+let ang=0.6,pitch=0.3,drag=false,px,py,playing=true,t0=performance.now();
+cv.onmousedown=e=>{drag=true;px=e.clientX;py=e.clientY};onmouseup=()=>drag=false;
+onmousemove=e=>{if(drag){ang+=(e.clientX-px)*.01;pitch+=(e.clientY-py)*.01;px=e.clientX;py=e.clientY}};
+document.getElementById('play').onclick=e=>{playing=!playing;e.target.textContent=playing?'Pause':'Play'};
+function mat(a){const r=180,ex=Math.cos(a)*r,ez=Math.sin(a)*r,ey=70+pitch*60,asp=cv.width/cv.height,f=1/Math.tan(.5),zn=1,zf=2000;
+const fw=[-ex,16-ey,-ez],L=Math.hypot(...fw).map?0:0;const n=Math.hypot(fw[0],fw[1],fw[2]);const F=fw.map(v=>v/n);
+const R=[F[2],0,-F[0]],rn=Math.hypot(R[0],R[1],R[2]);const Rr=R.map(v=>v/rn);const U=[Rr[1]*F[2]-Rr[2]*F[1],Rr[2]*F[0]-Rr[0]*F[2],Rr[0]*F[1]-Rr[1]*F[0]];
+const e=[ex,ey,ez],d=[-(Rr[0]*e[0]+Rr[1]*e[1]+Rr[2]*e[2]),-(U[0]*e[0]+U[1]*e[1]+U[2]*e[2]),(F[0]*e[0]+F[1]*e[1]+F[2]*e[2])];
+const vm=[Rr[0],U[0],-F[0],0,Rr[1],U[1],-F[1],0,Rr[2],U[2],-F[2],0,d[0],d[1],d[2],1];
+const pm=[f/asp,0,0,0,0,f,0,0,0,0,(zf+zn)/(zn-zf),-1,0,0,2*zf*zn/(zn-zf),0];const o=new Float32Array(16);
+for(let i=0;i<4;i++)for(let j=0;j<4;j++){let s=0;for(let k=0;k<4;k++)s+=vm[i*4+k]*pm[k*4+j];o[i*4+j]=s}return o}
+function loop(){const now=performance.now();if(playing)ang+=0.004;
+gl.clearColor(.08,.09,.11,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+gl.uniformMatrix4fv(gl.getUniformLocation(pr,'mvp'),false,mat(ang));gl.uniform3f(gl.getUniformLocation(pr,'col'),.45,.72,.45);
+gl.drawArrays(gl.TRIANGLES,0,V.length/3);document.getElementById('fps').textContent=Math.round(1000/(performance.now()-t0+.01))+' fps';t0=now;requestAnimationFrame(loop)}
+loop();
+</script></body></html>
