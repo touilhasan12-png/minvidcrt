@@ -27,20 +27,17 @@ def _cube(size, loc, mat):
 
 def explosion(pos, frame, collection=None):
     rng = random.Random(42)
+    fps = bpy.context.scene.render.fps or 24
     x, y, z = pos
-    core_mat = _emit('blast_core', (1, .55, .12, 1), 14)
-    # Blocky fireball: one emissive cube that expands and collapses.
-    core = _cube(.4, pos, core_mat)
+    core = _cube(.4, pos, _emit('blast_core', (1, .55, .12, 1), 14))
     core.scale = (.2, .2, .2); core.keyframe_insert('scale', frame=frame)
     core.scale = (6, 6, 5); core.keyframe_insert('scale', frame=frame + 3)
     core.scale = (.1, .1, .1); core.keyframe_insert('scale', frame=frame + 10)
     _vis(core, frame, frame + 11)
-    # Flash light.
     ld = bpy.data.lights.new('blast_light', 'POINT'); ld.color = (1, .6, .25); ld.shadow_soft_size = 1
     lo = bpy.data.objects.new('blast_light', ld); bpy.context.scene.collection.objects.link(lo); lo.location = (x, y - .5, z + .5)
     for f, e in ((frame - 1, 0), (frame, 6000), (frame + 4, 1500), (frame + 12, 0)):
         ld.energy = e; ld.keyframe_insert('energy', frame=max(1, f))
-    # Grey smoke puffs that rise and grow.
     smoke = _diffuse('blast_smoke', (.55, .55, .55, 1))
     for i in range(9):
         a = i / 9 * math.tau
@@ -51,13 +48,12 @@ def explosion(pos, frame, collection=None):
         p.keyframe_insert('scale', frame=frame + 14); p.keyframe_insert('location', frame=frame + 14)
         p.scale = (.05, .05, .05); p.keyframe_insert('scale', frame=frame + 34)
         _vis(p, frame + 1, frame + 35)
-    # Block debris (TNT red, sand, dirt) flying on ballistic arcs.
     mats = [_diffuse('deb_red', (.8, .05, .03, 1)), _diffuse('deb_sand', (.9, .82, .6, 1)), _diffuse('deb_dirt', (.42, .25, .1, 1))]
     for i in range(18):
         a = rng.random() * math.tau; sp = 1.5 + rng.random() * 2.5; up = 2 + rng.random() * 2
         d = _cube(.18, pos, mats[i % 3])
         for k in range(0, 21, 4):
-            t = k / fps if (fps := bpy.context.scene.render.fps) else k / 24
+            t = k / fps
             d.location = (x + math.cos(a) * sp * t, y + math.sin(a) * sp * t * .6, max(1.05, z + up * t - 4.9 * t * t))
             d.rotation_euler = (k * .4, k * .3, 0)
             d.keyframe_insert('location', frame=frame + k); d.keyframe_insert('rotation_euler', frame=frame + k)
