@@ -1,124 +1,59 @@
-"""Blender-authored motion for rigid block actors (no dependency on B3D animation).
-
-All timing comes from the timeline events, so the explosion and landing stay
-within the +/-0.2 s acceptance window.
+"""Readable, energetic root animation for VoxeLibre actors.
+Motion is deliberately exaggerated because imported B3D skeletal clips are unreliable.
 """
-from __future__ import annotations
 import math
-import bpy
 
+def key(o,f,loc=None,rot=None,scale=None,interp='BEZIER'):
+    if loc is not None:o.location=loc;o.keyframe_insert('location',frame=f)
+    if rot is not None:o.rotation_euler=rot;o.keyframe_insert('rotation_euler',frame=f)
+    if scale is not None:o.scale=scale;o.keyframe_insert('scale',frame=f)
+    ad=o.animation_data
+    if ad and ad.action and hasattr(ad.action,'fcurves'):
+        for fc in ad.action.fcurves:
+            for p in fc.keyframe_points:p.interpolation=interp
 
-def _key(obj, frame, loc=None, rot=None, scale=None, interp="BEZIER"):
-    if loc is not None:
-        obj.location = loc
-        obj.keyframe_insert("location", frame=frame)
-    if rot is not None:
-        obj.rotation_euler = rot
-        obj.keyframe_insert("rotation_euler", frame=frame)
-    if scale is not None:
-        obj.scale = scale
-        obj.keyframe_insert("scale", frame=frame)
+def walk(o,start,end,a,b,fps,bob=.09,steps=6):
+    ax,ay,az=a; bx,by,bz=b
+    yaw=math.atan2(by-ay,bx-ax)-math.pi/2
+    key(o,start,a,(0,0,yaw),'BEZIER')
+    for i in range(1,steps*2):
+        t=i/(steps*2); f=round(start+(end-start)*t); z=az+(bob if i%2 else 0)
+        sway=math.radians(4 if i%2 else -4)
+        key(o,f,(ax+(bx-ax)*t,ay+(by-ay)*t,z),(0,0,yaw+sway),'BEZIER')
+    key(o,end,b,(0,0,yaw),'BEZIER')
 
+def look(o,f,yaw,tilt=0):key(o,f,tuple(o.location),(tilt,0,yaw))
 
-def _linearize_none(obj):
-    ad = obj.animation_data
-    if not ad or not ad.action:
-        return
-    try:
-        fcurves = ad.action.fcurves
-    except AttributeError:  # layered actions (Blender 5.x)
-        return
-    for fc in fcurves:
-        for kp in fc.keyframe_points:
-            kp.interpolation = "BEZIER"
-
-
-def idle_bob(obj, fps, end, amplitude=.035, period_s=1.4):
-    base = obj.location.copy()
-    step = max(2, int(fps * period_s / 2))
-    up = False
-    for frame in range(1, end + 1, step):
-        _key(obj, frame, loc=(base.x, base.y, base.z + (amplitude if up else 0)))
-        up = not up
-    _key(obj, end, loc=base)
-
-
-def chicken_hops(obj, fps, start, stop, hop=.22):
-    base = obj.location.copy()
-    step = max(3, int(fps * .35))
-    n = 0
-    for frame in range(start, max(start + step, stop), step):
-        _key(obj, frame, loc=(base.x, base.y, base.z))
-        _key(obj, frame + step // 2, loc=(base.x - .08 * (n % 2), base.y, base.z + hop))
-        n += 1
-    _key(obj, stop, loc=base)
-
-
-def explosion_reaction(villager, chicken, tnt, villager_base, chicken_base, expl, land, fps):
-    """Villager recoils on the blast, the chicken is launched and lands on the head."""
-    land = max(land, expl + int(fps * .6))
-    head_top = villager_base.z + float(villager.get("asset_height", 2.35))
-    chicken_h = float(chicken.get("asset_height", 1.15)) if chicken else 1.15
-    peak_z = head_top + chicken_h + 2.2
-    # --- villager: flinch back, spin slightly, then recover under the chicken
-    if villager:
-        _key(villager, expl, loc=tuple(villager_base), rot=(0, 0, 0))
-        _key(villager, expl + 2, loc=(villager_base.x - .22, villager_base.y + .12, villager_base.z), rot=(.18, 0, math.radians(-8)))
-        _key(villager, expl + int(fps * .5), loc=(villager_base.x - .1, villager_base.y, villager_base.z), rot=(.06, 0, math.radians(-3)))
-        _key(villager, land, loc=(villager_base.x - .1, villager_base.y, villager_base.z), rot=(0, 0, 0))
-        _key(villager, land + 3, loc=(villager_base.x - .1, villager_base.y, villager_base.z - .06), rot=(0, 0, 0))
-        _key(villager, land + int(fps * .5), loc=(villager_base.x - .1, villager_base.y, villager_base.z), rot=(0, 0, 0))
-    # --- chicken: launched up and over, lands on the head, squashes
-    if chicken:
-        cx, cy, cz = chicken_base
-        tx, ty = villager_base.x - .1, villager_base.y
-        _key(chicken, expl, loc=(cx, cy, cz), rot=(0, 0, 0), scale=(1, 1, 1))
-        mid = expl + int((land - expl) * .45)
-        _key(chicken, mid, loc=((cx + tx) / 2 + .3, (cy + ty) / 2, peak_z), rot=(math.radians(200), 0, math.radians(120)))
-        _key(chicken, land - 1, loc=(tx, ty, head_top + .35), rot=(math.radians(340), 0, math.radians(300)))
-        _key(chicken, land, loc=(tx, ty, head_top), rot=(0, 0, math.radians(360)), scale=(1.12, 1.12, .78))
-        _key(chicken, land + 4, loc=(tx, ty, head_top + .06), scale=(.96, .96, 1.06))
-        _key(chicken, land + 9, loc=(tx, ty, head_top), scale=(1, 1, 1))
-    # --- TNT disappears exactly on the blast frame
-    if tnt:
-        tnt.hide_render = False
-        tnt.keyframe_insert("hide_render", frame=max(1, expl - 1))
-        tnt.hide_viewport = False
-        tnt.hide_render = True
-        tnt.keyframe_insert("hide_render", frame=expl)
-
-
-def tnt_flash(tnt, expl, fps):
-    """Scale-pulse the TNT before it explodes (classic fuse blink)."""
-    if not tnt:
-        return
-    pulse = max(2, int(fps * .12))
-    start = max(1, expl - int(fps * 1.2))
-    toggle = False
-    for frame in range(start, expl, pulse):
-        s = 1.08 if toggle else 1.0
-        _key(tnt, frame, scale=(s, s, s))
-        toggle = not toggle
-    _key(tnt, expl, scale=(1.18, 1.18, 1.18))
-
-
-def animate_story(actors: dict, timeline: dict, fps: int, end: int):
-    villager = next((v for k, v in actors.items() if "villager" in k.lower()), None)
-    chicken = next((v for k, v in actors.items() if "chicken" in k.lower()), None)
-    tnt = next((v for k, v in actors.items() if "tnt" in k.lower()), None)
-    events = timeline.get("events", [])
-    expl = next((int(e["frame"]) for e in events if e.get("type") == "tnt_explosion"), None)
-    land = next((int(e["frame"]) for e in events if e.get("type") == "chicken_fall_on_head"), None)
-    if villager:
-        vbase = villager.location.copy()
-        idle_bob(villager, fps, end)
-    else:
-        vbase = None
-    cbase = tuple(chicken.location) if chicken else None
-    if chicken and expl:
-        chicken_hops(chicken, fps, 1, expl)
-    if expl is not None:
-        tnt_flash(tnt, expl, fps)
-        explosion_reaction(villager, chicken, tnt, vbase if vbase is not None else bpy.data.objects.new("_v", None).location,
-                           cbase or (1, 0, 1), expl, land if land else expl + int(fps * .8), fps)
-    print(f"[voxelstory] choreography: expl_frame={expl} land_frame={land} villager={bool(villager)} chicken={bool(chicken)} tnt={bool(tnt)}")
+def animate_story(actors,timeline,fps,end):
+    v=next((x for k,x in actors.items() if 'villager' in k.lower()),None)
+    c=next((x for k,x in actors.items() if 'chicken' in k.lower()),None)
+    t=next((x for k,x in actors.items() if 'tnt' in k.lower()),None)
+    events=timeline.get('events',[])
+    expl=next((int(e['frame']) for e in events if e.get('type')=='tnt_explosion'),round(8.2*fps))
+    land=next((int(e['frame']) for e in events if e.get('type')=='chicken_fall_on_head'),round(9.2*fps))
+    # Villager enters from the left, notices the chicken, rushes to TNT, then recoils.
+    if v:
+        walk(v,1,round(2.6*fps),(-4.4,1.0,1.02),(-1.6,.25,1.02),fps,.08,7)
+        key(v,round(3.0*fps),(-1.6,.25,1.02),(0,0,math.radians(-12)))
+        key(v,round(3.35*fps),(-1.6,.25,1.08),(0,0,math.radians(12)))
+        walk(v,round(5.0*fps),round(6.8*fps),(-1.6,.25,1.02),(-.75,-.05,1.02),fps,.07,5)
+        key(v,expl,(-.75,-.05,1.02),(0,0,0))
+        key(v,expl+2,(-1.35,.35,1.18),(math.radians(18),0,math.radians(-18)))
+        key(v,expl+12,(-1.15,.25,1.02),(math.radians(5),0,math.radians(-6)))
+    # Chicken walks across the square, pecks, then accidentally lights TNT and is launched.
+    if c:
+        walk(c,1,round(3.2*fps),(4.5,.55,1.02),(1.55,.05,1.02),fps,.14,9)
+        for n in range(4):
+            f=round((3.35+n*.38)*fps); key(c,f,(1.55,.05,1.02),(math.radians(25),0,0)); key(c,f+4,(1.55,.05,1.13),(0,0,0))
+        walk(c,round(5.0*fps),round(6.3*fps),(1.55,.05,1.02),(.35,-.05,1.02),fps,.12,5)
+        key(c,expl,(.35,-.05,1.02),(0,0,0),(1,1,1))
+        mid=expl+max(5,(land-expl)//2); top=float(v.get('asset_height',2.35))+1.02 if v else 3.37
+        key(c,mid,(-.3,.05,top+2.3),(math.radians(210),0,math.radians(150)))
+        key(c,land,(-1.15,.25,top),(0,0,math.radians(360)),(1.15,1.15,.75))
+        key(c,land+6,(-1.15,.25,top+.05),(0,0,math.radians(360)),(1,1,1))
+    # TNT pulses increasingly fast and disappears on impact.
+    if t:
+        key(t,1,(.15,-.2,1.02),(0,0,0),(1,1,1))
+        for f in range(max(1,expl-round(1.5*fps)),expl,4): key(t,f,tuple(t.location),(0,0,0),(1.12,1.12,1.12) if (f//4)%2 else (1,1,1),'CONSTANT')
+        t.hide_render=False;t.keyframe_insert('hide_render',frame=expl-1);t.hide_render=True;t.keyframe_insert('hide_render',frame=expl)
+    print(f'[voxelstory] cinematic choreography expl={expl} land={land} moving_villager={bool(v)} moving_chicken={bool(c)}')
